@@ -1,6 +1,7 @@
 /// Applied in order; `PRAGMA user_version` holds the number already applied. Never edit a
 /// released entry, append a new one.
-pub const MIGRATIONS: &[&str] = &[r#"
+pub const MIGRATIONS: &[&str] = &[
+    r#"
 CREATE TABLE records (
     rid         INTEGER PRIMARY KEY,
     id          TEXT NOT NULL UNIQUE,
@@ -135,4 +136,33 @@ CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCAS
 CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);
 CREATE TABLE integrations (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-"#];
+"#,
+    r#"
+-- The middle of a record, so that densities need no second lookup per record.
+ALTER TABLE records ADD COLUMN lon REAL;
+ALTER TABLE records ADD COLUMN lat REAL;
+UPDATE records SET (lon, lat) = (SELECT (b.west + b.east) / 2, (b.south + b.north) / 2 FROM record_box b WHERE b.rid = records.rid);
+
+-- With all columns that lists are counted, filtered and ordered by.
+DROP INDEX records_kind_time;
+CREATE INDEX records_kind_time ON records (kind, event_time DESC, rid DESC, source_id, withdrawn, value, lon, lat);
+DROP INDEX records_source_time;
+CREATE INDEX records_source_time ON records (source_id, event_time DESC, rid DESC, kind, withdrawn, value);
+
+-- Every page asks how much each source has; counting a million rows each time would be slow.
+CREATE TABLE record_counts (
+    source_id TEXT PRIMARY KEY,
+    n         INTEGER NOT NULL
+) WITHOUT ROWID;
+INSERT INTO record_counts SELECT source_id, sum(withdrawn = 0) FROM records GROUP BY source_id;
+CREATE TRIGGER records_added AFTER INSERT ON records BEGIN
+    INSERT INTO record_counts VALUES (new.source_id, new.withdrawn = 0) ON CONFLICT DO UPDATE SET n = n + excluded.n;
+END;
+CREATE TRIGGER records_removed AFTER DELETE ON records BEGIN
+    UPDATE record_counts SET n = n - (old.withdrawn = 0) WHERE source_id = old.source_id;
+END;
+CREATE TRIGGER records_withdrawn AFTER UPDATE OF withdrawn ON records WHEN old.withdrawn <> new.withdrawn BEGIN
+    UPDATE record_counts SET n = n + (new.withdrawn = 0) - (old.withdrawn = 0) WHERE source_id = new.source_id;
+END;
+"#,
+];

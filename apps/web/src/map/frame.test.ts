@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { frame } from "./frame";
+import { focusOf, frame } from "./frame";
 
 it("encloses points by the shorter way around the Earth", () => {
   expect(frame([])).toBeUndefined();
@@ -10,4 +10,15 @@ it("encloses points by the shorter way around the Earth", () => {
 it("crosses the 180th meridian when that is shorter", () => {
   const f = frame([[142, 38], [-71, -30], [179, 0]]); // biome-ignore format: a list of points
   expect(f).toEqual([142, -30, 289, 38]);
+});
+
+it("asks for the same part of dense data until the map has really moved", () => {
+  expect(focusOf([-200, -80, 220, 80], 1.6)).toEqual({ cell: 11.25 });
+  const at = (shift: number) => focusOf([5 + shift, 45, 15 + shift, 55], 5.4);
+  expect(at(0)).toEqual({ bbox: "0,45,16.875,56.25", cell: 22.5 / 32 });
+  expect(at(0.4)).toEqual(at(0));
+  expect(at(9)).not.toEqual(at(0));
+  // From New Zealand to Samoa, across the 180th meridian.
+  expect(focusOf([172, -42, 189, -12], 5).bbox).toBe("168.75,-45,-168.75,-11.25");
+  expect(focusOf([172, -42, 180, -12], 5).bbox).toBe("168.75,-45,180,-11.25");
 });

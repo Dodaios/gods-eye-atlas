@@ -94,7 +94,10 @@ function InView({ loaded, bounds }: { loaded: LoadedLayer[]; bounds?: Bounds }) 
     <div className="detail">
       <h2>{t("panel.inView")}</h2>
       {loaded.some((l) => l.data?.binned) && <p className="quiet">{t("panel.binned")}</p>}
-      {items.length ? <FeatureList items={items} /> : <Empty title={t("panel.inViewNone")}>{t("panel.inViewHelp")}</Empty>}
+      {items.length > 0 && <FeatureList items={items} />}
+      {items.length === 0 && !loaded.some((l) => l.data?.binned) && (
+        <Empty title={t("panel.inViewNone")}>{t("panel.inViewHelp")}</Empty>
+      )}
       {silent.length > 0 && (
         <p className="quiet">
           {t("panel.silent", { names: silent.join(", ") })} <a href="#/sources">{t("nav.sources")}</a>

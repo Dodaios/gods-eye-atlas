@@ -91,7 +91,7 @@ function LayerRow({ view, on, loaded }: { view: LayerView; on: boolean; loaded?:
       ? undefined
       : data.note !== "data"
         ? t(`note.${data.note}`)
-        : t(data.binned ? "note.binned" : "note.count", { n: number(data.total, 0) });
+        : t(data.binned ? "note.binned" : "note.count", { n: number(loaded?.total ?? data.total, 0) });
   return (
     <li className={on ? "on" : ""}>
       <div className="layer-row">

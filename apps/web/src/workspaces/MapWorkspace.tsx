@@ -5,6 +5,7 @@ import { useGrid, useGrids, useLayerData, useLayers, useSources } from "../data/
 import type { LayerQuery } from "../data/reader";
 import type { LayerView } from "../data/schema";
 import { useText } from "../i18n";
+import { type Focus, focusOf } from "../map/frame";
 import { type Bounds, DetailPanel } from "../panels/Details";
 import { isShown, LayerPanel } from "../panels/Layers";
 import { Timeline } from "../panels/Timeline";
@@ -20,6 +21,12 @@ export function MapWorkspace({ extra }: { extra?: ReactNode }) {
   const rightOpen = useStore((s) => s.rightOpen) ?? innerWidth > 1100;
   const [group, setGroup] = useState<string[]>();
   const [bounds, setBounds] = useState<Bounds>();
+  const [focus, setFocus] = useState<Focus>();
+  const moved = useCallback((b: Bounds, zoom: number) => {
+    setBounds(b);
+    const next = focusOf(b, zoom);
+    setFocus((old) => (old?.bbox === next.bbox && old?.cell === next.cell ? old : next));
+  }, []);
   const views = useLayers();
   const grids = useGrids().data ?? [];
   const now = useNow(60_000);
@@ -36,7 +43,7 @@ export function MapWorkspace({ extra }: { extra?: ReactNode }) {
     }),
     [at, ahead, range, minMagnitude],
   );
-  const loaded = useLayerData(shown, query);
+  const loaded = useLayerData(shown, query, focus);
 
   const moment = at ? Date.parse(at) : now;
   const stepOf = (metric: string | undefined | false) => (metric ? nearestStep(grids, metric, moment) : undefined);
@@ -91,7 +98,7 @@ export function MapWorkspace({ extra }: { extra?: ReactNode }) {
               v: wanted.v && v.data,
             }}
             onGroup={openGroup}
-            onMove={setBounds}
+            onMove={moved}
           />
         </Suspense>
         <Credits

@@ -1,5 +1,21 @@
 export type Frame = [west: number, south: number, east: number, north: number];
 
+/** The part of the map being looked at and how fine a summary of it should be. */
+export type Focus = { bbox?: string; cell: number };
+
+/** The same for small movements of the map, so that not every one of them asks for new data. */
+export function focusOf([west, south, east, north]: Frame, zoom: number): Focus {
+  const level = 2 ** Math.max(0, Math.floor(zoom));
+  const cell = Math.max(0.05, 22.5 / level);
+  const step = Math.min(90, 180 / level);
+  const [w, e] = [Math.floor(west / step) * step, Math.ceil(east / step) * step];
+  const [s, n] = [Math.max(-90, Math.floor(south / step) * step), Math.min(90, Math.ceil(north / step) * step)];
+  if (e - w >= 360) return { cell };
+  // Beyond the 180th meridian the count starts again from the other side.
+  const wrap = (lon: number, edge: number) => (lon === edge ? edge : ((((lon + 180) % 360) + 360) % 360) - 180);
+  return { bbox: [wrap(w, -180), s, wrap(e, 180), n].join(), cell };
+}
+
 /** The smallest part of the Earth with all points in it. It may cross the 180th meridian, where east passes 180. */
 export function frame(points: [lon: number, lat: number][]): Frame | undefined {
   if (!points.length) return undefined;

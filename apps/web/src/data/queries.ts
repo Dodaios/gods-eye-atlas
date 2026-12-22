@@ -1,5 +1,7 @@
 import { keepPreviousData, QueryClient, useQueries, useQuery } from "@tanstack/react-query";
+import { useRef } from "react";
 import { reader } from "#reader";
+import type { Focus } from "../map/frame";
 import type { LayerQuery } from "./reader";
 import type { LayerData, LayerView } from "./schema";
 
@@ -29,23 +31,57 @@ export function useRecord(id: string | undefined) {
   return useQuery({ queryKey: ["record", id], queryFn: () => reader.record(id as string), enabled: Boolean(id) });
 }
 
-export type LoadedLayer = { view: LayerView; data?: LayerData; loading: boolean; failed?: string };
+export type LoadedLayer = {
+  view: LayerView;
+  data?: LayerData;
+  /** How many entries there are, also outside the part of the map being looked at. */
+  total?: number;
+  loading: boolean;
+  failed?: string;
+};
 
-/** The data of the given layers at one moment. The previous picture stays until the next is there. */
-export function useLayerData(views: LayerView[], query: (view: LayerView) => LayerQuery): LoadedLayer[] {
-  return useQueries({
-    queries: views.map((v) => ({
-      queryKey: ["layer", v.id, query(v)],
-      queryFn: () => reader.layer(v.id, query(v)),
-      placeholderData: keepPreviousData,
-      refetchInterval: 5 * 60_000,
-    })),
-    combine: (results) =>
-      results.map((r, i) => ({
-        view: views[i] as LayerView,
-        data: r.data,
-        loading: r.isFetching,
-        failed: r.error?.message,
-      })),
+type LayerRequest = { view: LayerView; query: LayerQuery; enabled?: boolean };
+
+const layerQuery = ({ view, query, enabled = true }: LayerRequest) => ({
+  queryKey: ["layer", view.id, query],
+  queryFn: () => reader.layer(view.id, query),
+  placeholderData: keepPreviousData,
+  refetchInterval: 5 * 60_000,
+  enabled,
+});
+
+/**
+ * The data of the given layers at one moment. The previous picture stays until the next is there.
+ * A layer with too many entries for one map is asked for once more for the part being looked at.
+ */
+export function useLayerData(views: LayerView[], query: (view: LayerView) => LayerQuery, focus?: Focus): LoadedLayer[] {
+  const whole = useQueries({ queries: views.map((view) => layerQuery({ view, query: query(view) })) });
+  const parts = useQueries({
+    queries: views.map((view, i) =>
+      layerQuery({
+        view,
+        query: { ...query(view), ...focus },
+        enabled: Boolean(reader.hasParts && focus && whole[i]?.data?.binned),
+      }),
+    ),
   });
+  const loaded = views.map((view, i): LoadedLayer => {
+    const [all, part] = [whole[i], parts[i]];
+    const shown = all?.data?.binned && part?.data ? part : all;
+    return {
+      view,
+      data: shown?.data,
+      total: all?.data?.total,
+      loading: Boolean(all?.isFetching || part?.isFetching),
+      failed: shown?.error?.message,
+    };
+  });
+  // The map and the lists compare by identity, so an unchanged picture stays the same object.
+  const last = useRef(loaded);
+  if (loaded.length !== last.current.length || loaded.some((l, i) => !same(l, last.current[i] as LoadedLayer)))
+    last.current = loaded;
+  return last.current;
 }
+
+const same = (a: LoadedLayer, b: LoadedLayer) =>
+  a.view === b.view && a.data === b.data && a.total === b.total && a.loading === b.loading && a.failed === b.failed;

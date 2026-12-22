@@ -78,7 +78,7 @@ export function removeLayer(map: MapLibre, id: string) {
   for (const s of ["points", "shapes"]) if (map.getSource(`${PREFIX}${id}:${s}`)) map.removeSource(`${PREFIX}${id}:${s}`);
 }
 
-function addLayer(map: MapLibre, view: LayerView, heat: boolean) {
+function addLayer(map: MapLibre, view: LayerView, heat: boolean, summed: boolean) {
   const { id, style } = view;
   const [points, shapes] = [`${PREFIX}${id}:points`, `${PREFIX}${id}:shapes`];
   const colour = colours(style);
@@ -86,7 +86,7 @@ function addLayer(map: MapLibre, view: LayerView, heat: boolean) {
   map.addSource(points, {
     type: "geojson",
     data: empty,
-    ...(clusters(view) &&
+    ...((clusters(view) || summed) &&
       !heat && {
         cluster: true,
         clusterRadius: 30,
@@ -237,11 +237,12 @@ export function syncLayers(
     }
   }
   for (const { view, data, heat } of shown) {
-    const key = JSON.stringify([view.style, heat]);
+    const summed = Boolean(data?.binned);
+    const key = JSON.stringify([view.style, heat, summed]);
     let state = done.get(view.id);
     if (state?.key !== key) {
       removeLayer(map, view.id);
-      addLayer(map, view, heat);
+      addLayer(map, view, heat, summed);
       state = { key };
       done.set(view.id, state);
     }

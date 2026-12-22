@@ -11,6 +11,8 @@ mod series;
 
 pub use docs::HealthRow;
 pub use records::{Bin, Change, ChangeKind, IngestReport, Page, RecordHit, RecordQuery};
+#[doc(hidden)]
+pub use schema::MIGRATIONS;
 pub use series::PointQuery;
 
 use atlas_domain::{DateTime, Timestamp};

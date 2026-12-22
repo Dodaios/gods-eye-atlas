@@ -50,6 +50,7 @@ export function sample({ bbox: b, width, height, values }: GridView, lon: number
 /** Reads the static files of `atlas publish`. It has no way to change anything. */
 export const reader: Reader = {
   hasHistory: false,
+  hasParts: false,
   meta: () => load<Meta>("meta.json").then((m) => ({ ...m, offline: false })),
   sources: () => load<SourceInfo[]>("sources.json"),
   layers: () => load<LayerView[]>("layers.json"),

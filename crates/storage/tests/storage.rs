@@ -133,6 +133,77 @@ fn pages_are_complete_and_free_of_duplicates_even_with_equal_times() {
     assert_eq!(seen.len(), 25);
 }
 
+/// A list of kinds or sources is answered from several ordered parts. That must look like one list.
+#[test]
+fn lists_from_several_sources_are_merged_in_order_and_counted() {
+    let (_d, db) = open();
+    let make = |source: &str, kind: &str, i: i64| Record::new(source, format!("{i}"), kind, format!("{source} {i}"), t(i % 7), t(0));
+    let mut all: Vec<_> = (0..40).map(|i| make(["a", "b", "c"][i as usize % 3], ["x", "y"][i as usize % 2], i)).collect();
+    db.ingest_records(&all, t(10)).unwrap();
+    all[0].status = RecordStatus::Withdrawn;
+    all[0].title = "gone".into();
+    db.ingest_records(&all[..1], t(11)).unwrap();
+    let query = |kinds: &[&str], sources: Option<&[&str]>| RecordQuery {
+        kinds: kinds.iter().map(|s| s.to_string()).collect(),
+        source_ids: sources.map(|l| l.iter().map(|s| s.to_string()).collect()),
+        limit: Some(6),
+        ..Default::default()
+    };
+    for (kinds, sources) in
+        [(&[][..], None), (&[][..], Some(&["a", "b"][..])), (&["y", "x"][..], Some(&["c", "a"][..])), (&["x"][..], None)]
+    {
+        let mut q = query(kinds, sources);
+        let mut seen = Vec::new();
+        loop {
+            let page = db.query_records(&q).unwrap();
+            seen.extend(page.items.into_iter().map(|h| h.record));
+            q.cursor = page.next;
+            if q.cursor.is_none() {
+                break;
+            }
+        }
+        let fits = |r: &&Record| {
+            r.title != "gone"
+                && (kinds.is_empty() || kinds.contains(&r.kind.as_str()))
+                && sources.is_none_or(|s| s.contains(&r.source_id.as_str()))
+        };
+        assert_eq!(seen.len(), all.iter().filter(fits).count(), "{kinds:?} {sources:?}");
+        assert!(seen.windows(2).all(|w| w[0].event_time >= w[1].event_time));
+        q.cursor = None;
+        assert_eq!(db.count_records(&q).unwrap() as usize, seen.len());
+    }
+    let count = |s: &[&str]| db.count_records(&RecordQuery { limit: None, ..query(&[], Some(s)) }).unwrap();
+    assert_eq!((count(&["a"]), count(&["a", "b", "c"]), count(&["d"]), count(&[])), (13, 39, 0, 0));
+    db.delete_source_data("a").unwrap();
+    db.delete_records_before("b", t(3)).unwrap();
+    assert_eq!((count(&["a"]), count(&["b"])), (0, all.iter().filter(|r| r.source_id == "b" && r.event_time >= t(3)).count() as u64));
+}
+
+/// A database of the first version keeps everything and gains what the second version needs.
+#[test]
+fn an_older_database_is_brought_up_to_date() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("atlas.db");
+    {
+        let old = rusqlite::Connection::open(&path).unwrap();
+        old.execute_batch(atlas_storage::MIGRATIONS[0]).unwrap();
+        old.pragma_update(None, "user_version", 1).unwrap();
+        let r = Record { geometry: Some(Geometry::Point([10.0, 50.0])), ..quake("a", 10.0, 50.0, 4.0, t(1)) };
+        old.execute(
+            "INSERT INTO records (rid, id, source_id, kind, event_time, value, withdrawn, revision, known_from, verified_at, hash, payload)
+             VALUES (1, ?1, ?2, ?3, ?4, 4.0, 0, 1, 1, 1, '', ?5)",
+            rusqlite::params![r.id, r.source_id, r.kind, r.event_time.timestamp_millis(), serde_json::to_string(&r).unwrap()],
+        )
+        .unwrap();
+        old.execute("INSERT INTO record_box VALUES (1, 10, 10, 50, 50)", []).unwrap();
+    }
+    let db = Db::open(&path).unwrap();
+    let q = RecordQuery { source_ids: Some(vec![quake("a", 0.0, 0.0, 4.0, t(1)).source_id]), ..Default::default() };
+    assert_eq!((db.count_records(&q).unwrap(), db.query_records(&q).unwrap().items.len()), (1, 1));
+    let bins = db.bin_records(&q, 2.0).unwrap();
+    assert_eq!((bins.len(), bins[0].lon, bins[0].lat, bins[0].count), (1, 10.0, 50.0, 1));
+}
+
 #[test]
 fn bins_add_up_and_carry_the_maximum() {
     let (_d, db) = open();

@@ -37,12 +37,14 @@ export type SourceInfo = Pick<
 
 export type Meta = { version: string; offline: boolean; generated_at?: string; attribution?: Attribution[] };
 
-export type LayerQuery = { at?: string; window_hours?: number; min_value?: number; limit?: number; cell?: number };
+export type LayerQuery = { at?: string; window_hours?: number; min_value?: number; limit?: number; cell?: number; bbox?: string };
 
 /** What the map and its panels read. One implementation asks the server, the other reads static files. */
 export interface Reader {
   /** Whether past moments and other time windows can be asked for. */
   readonly hasHistory: boolean;
+  /** Whether a part of the map can be asked for on its own. */
+  readonly hasParts: boolean;
   meta(): Promise<Meta>;
   sources(): Promise<SourceInfo[]>;
   layers(): Promise<LayerView[]>;

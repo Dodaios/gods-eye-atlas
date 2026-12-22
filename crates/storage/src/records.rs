@@ -5,7 +5,7 @@ use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 
 /// Filters for records. Empty lists mean "no restriction".
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct RecordQuery {
     pub kinds: Vec<String>,
     /// `None` is unrestricted; `Some(vec![])` matches nothing. Permission checks rely on that.
@@ -91,7 +91,7 @@ impl Db {
 
     pub fn query_records(&self, q: &RecordQuery) -> Result<Page> {
         let limit = q.limit.unwrap_or(1000).clamp(1, MAX_LIMIT);
-        let (sql, args) = build(q, limit + 1, false)?;
+        let (sql, args) = page(q, limit + 1)?;
         let conn = self.read();
         let mut st = conn.prepare_cached(&sql)?;
         let mut rows = st.query(params_from_iter(args))?;
@@ -115,22 +115,28 @@ impl Db {
     }
 
     pub fn count_records(&self, q: &RecordQuery) -> Result<u64> {
-        let (sql, args) = build(q, MAX_LIMIT, true)?;
+        if let Some(ids) = &q.source_ids
+            && *q == (RecordQuery { source_ids: q.source_ids.clone(), ..Default::default() })
+        {
+            let sql = format!("SELECT coalesce(sum(n), 0) FROM record_counts WHERE source_id IN ({})", marks(ids.len()));
+            return Ok(self.read().prepare_cached(&sql)?.query_row(params_from_iter(ids), |r| r.get(0))?);
+        }
+        let Parts { from, filter, args } = parts(q)?;
+        let sql = format!("SELECT count(*) FROM {from} WHERE {filter}");
         Ok(self.read().prepare_cached(&sql)?.query_row(params_from_iter(args), |r| r.get(0))?)
     }
 
     /// Counts per map cell, for densities that would be too many single markers.
     pub fn bin_records(&self, q: &RecordQuery, cell_deg: f64) -> Result<Vec<Bin>> {
         let cell = cell_deg.clamp(0.05, 45.0);
-        let (inner, mut args) = build(&RecordQuery { cursor: None, ..q.clone() }, i64::MAX as usize, false)?;
+        let Parts { from, filter, mut args } = parts(&RecordQuery { cursor: None, ..q.clone() })?;
         args.extend([cell.into(), cell.into()]);
         let sql = format!(
-            "SELECT avg((b.west + b.east) / 2), avg((b.south + b.north) / 2), count(*), max(q.value)
-             FROM ({inner}) q JOIN record_box b ON b.rid = q.rid
-             GROUP BY CAST(((b.west + b.east) / 2 + 180) / ? AS INTEGER), CAST(((b.south + b.north) / 2 + 90) / ? AS INTEGER)"
+            "SELECT avg(t.lon), avg(t.lat), count(*), max(t.value) FROM {from} WHERE {filter} AND t.lon IS NOT NULL
+             GROUP BY CAST((t.lon + 180) / ? AS INTEGER), CAST((t.lat + 90) / ? AS INTEGER)"
         );
         let conn = self.read();
-        let mut st = conn.prepare(&sql)?;
+        let mut st = conn.prepare_cached(&sql)?;
         let rows =
             st.query_map(params_from_iter(args), |r| Ok(Bin { lon: r.get(0)?, lat: r.get(1)?, count: r.get(2)?, max_value: r.get(3)? }))?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -224,15 +230,18 @@ fn ingest_one(tx: &Transaction, r: &Record, now: Timestamp, report: &mut IngestR
         .optional()?;
     let withdrawn = r.status == RecordStatus::Withdrawn;
     let payload = serde_json::to_string(r)?;
+    let bbox = r.geometry.as_ref().map(|g| g.bbox());
+    let middle = bbox.map(|b| [(b.west + b.east) / 2.0, (b.south + b.north) / 2.0]);
     let row = |rid: Option<i64>, revision: u32, changed: &str| -> Result<i64> {
         tx.prepare_cached(
-            "INSERT INTO records (rid, id, source_id, kind, event_time, valid_from, valid_to, value, withdrawn, revision, known_from, verified_at, hash, payload, changed)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13, ?14)
+            "INSERT INTO records (rid, id, source_id, kind, event_time, valid_from, valid_to, value, withdrawn, revision, known_from, verified_at, hash, payload, changed, lon, lat)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13, ?14, ?15, ?16)
              ON CONFLICT (rid) DO UPDATE SET kind = ?4, event_time = ?5, valid_from = ?6, valid_to = ?7, value = ?8, withdrawn = ?9, revision = ?10,
-                 known_from = ?11, verified_at = ?11, hash = ?12, payload = ?13, changed = ?14",
+                 known_from = ?11, verified_at = ?11, hash = ?12, payload = ?13, changed = ?14, lon = ?15, lat = ?16",
         )?
         .execute(params![
-            rid, r.id, r.source_id, r.kind, ms(r.event_time), r.valid_from.map(ms), r.valid_to.map(ms), r.value, withdrawn, revision, ms(now), hash, payload, changed
+            rid, r.id, r.source_id, r.kind, ms(r.event_time), r.valid_from.map(ms), r.valid_to.map(ms), r.value, withdrawn, revision, ms(now), hash, payload, changed,
+            middle.map(|m| m[0]), middle.map(|m| m[1])
         ])?;
         Ok(rid.unwrap_or_else(|| tx.last_insert_rowid()))
     };
@@ -265,8 +274,7 @@ fn ingest_one(tx: &Transaction, r: &Record, now: Timestamp, report: &mut IngestR
             (rid, Change { kind, record: r.clone(), revision: revision + 1, changed })
         }
     };
-    if let Some(g) = &r.geometry {
-        let b = g.bbox();
+    if let Some(b) = bbox {
         tx.prepare_cached("INSERT INTO record_box (rid, west, east, south, north) VALUES (?, ?, ?, ?, ?)")?
             .execute(params![rid, b.west, b.east, b.south, b.north])?;
     }
@@ -283,27 +291,69 @@ fn ingest_one(tx: &Transaction, r: &Record, now: Timestamp, report: &mut IngestR
     Ok(())
 }
 
-/// Output columns: payload, revision, known_from, verified_at, rid, event_time, value.
-fn build(q: &RecordQuery, limit: usize, count: bool) -> Result<(String, Vec<Sql>)> {
+struct Parts {
+    from: String,
+    filter: String,
+    args: Vec<Sql>,
+}
+
+fn marks(n: usize) -> String {
+    vec!["?"; n].join(",")
+}
+
+/// The records of a page, newest first. Output columns: payload, revision, known_from, verified_at,
+/// rid, event_time, value.
+///
+/// A list of kinds or sources is asked for one by one, each in the order of an index and none
+/// further than the page reaches. Otherwise everything would be read and sorted for every page.
+fn page(q: &RecordQuery, limit: usize) -> Result<(String, Vec<Sql>)> {
+    const COLUMNS: &str = "t.payload, t.revision, t.known_from, t.verified_at, t.rid, t.event_time, t.value";
+    const ORDER: &str = "ORDER BY t.event_time DESC, t.rid DESC LIMIT ?";
+    let simple = q.as_of.is_none() && q.text.is_none() && q.bbox.is_none_or(|b| b == BBox::WORLD);
+    let single: Vec<(RecordQuery, &str)> = match &q.source_ids {
+        _ if !simple => vec![],
+        _ if !q.kinds.is_empty() => {
+            q.kinds.iter().map(|k| (RecordQuery { kinds: vec![k.clone()], ..q.clone() }, "records_kind_time")).collect()
+        }
+        Some(ids) => ids.iter().map(|s| (RecordQuery { source_ids: Some(vec![s.clone()]), ..q.clone() }, "records_source_time")).collect(),
+        None => vec![],
+    };
+    if single.is_empty() {
+        let Parts { from, filter, mut args } = parts(q)?;
+        args.push((limit as i64).into());
+        return Ok((format!("SELECT {COLUMNS} FROM {from} WHERE {filter} {ORDER}"), args));
+    }
+    let (mut selects, mut all) = (Vec::new(), Vec::new());
+    for (one, index) in single {
+        let Parts { filter, args, .. } = parts(&one)?;
+        all.extend(args);
+        all.push((limit as i64).into());
+        selects.push(format!("SELECT * FROM (SELECT {COLUMNS} FROM records t INDEXED BY {index} WHERE {filter} {ORDER})"));
+    }
+    all.push((limit as i64).into());
+    Ok((format!("SELECT * FROM ({}) t {ORDER}", selects.join(" UNION ALL ")), all))
+}
+
+fn parts(q: &RecordQuery) -> Result<Parts> {
     let mut args: Vec<Sql> = Vec::new();
     let mut cond: Vec<String> = Vec::new();
     let from = if let Some(t) = q.as_of {
         args.extend([ms(t).into(), ms(t).into(), ms(t).into()]);
         // Columns are read from the payload because the outer row describes the newest revision.
-        "(SELECT payload, revision, known_from, verified_at, rid, id, source_id, kind, event_time, valid_from, valid_to, value, withdrawn
+        "(SELECT payload, revision, known_from, verified_at, rid, id, source_id, kind, event_time, valid_from, valid_to, value, withdrawn, lon, lat
             FROM records WHERE known_from <= ?
           UNION ALL
           SELECT v.payload, v.revision, v.known_from, v.known_from, v.rid, r.id, r.source_id, r.kind,
                  CAST(unixepoch(v.payload ->> '$.event_time', 'subsec') * 1000 AS INTEGER),
                  CAST(unixepoch(v.payload ->> '$.valid_from', 'subsec') * 1000 AS INTEGER),
                  CAST(unixepoch(v.payload ->> '$.valid_to', 'subsec') * 1000 AS INTEGER),
-                 v.payload ->> '$.value', v.payload ->> '$.status' = 'withdrawn'
+                 v.payload ->> '$.value', v.payload ->> '$.status' = 'withdrawn', r.lon, r.lat
             FROM record_revisions v JOIN records r USING (rid) WHERE v.known_from <= ? AND v.known_to > ?) t"
     } else {
         "records t"
     };
     let mut list = |column: &str, values: &[String], args: &mut Vec<Sql>| {
-        cond.push(format!("t.{column} IN ({})", vec!["?"; values.len()].join(",")));
+        cond.push(format!("t.{column} IN ({})", marks(values.len())));
         args.extend(values.iter().cloned().map(Sql::from));
     };
     if !q.kinds.is_empty() {
@@ -356,17 +406,7 @@ fn build(q: &RecordQuery, limit: usize, count: bool) -> Result<(String, Vec<Sql>
         args.extend([t.into(), rid.into()]);
     }
     let filter = if cond.is_empty() { "1".to_owned() } else { cond.join(" AND ") };
-    if count {
-        return Ok((format!("SELECT count(*) FROM {from} WHERE {filter}"), args));
-    }
-    args.push((limit as i64).into());
-    Ok((
-        format!(
-            "SELECT t.payload, t.revision, t.known_from, t.verified_at, t.rid, t.event_time, t.value FROM {from} WHERE {filter}
-             ORDER BY t.event_time DESC, t.rid DESC LIMIT ?"
-        ),
-        args,
-    ))
+    Ok(Parts { from: from.into(), filter, args })
 }
 
 /// Turns free text into a prefix query; every term is quoted, so no input is query syntax.

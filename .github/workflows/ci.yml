@@ -101,6 +101,12 @@ jobs:
       - run: pnpm --dir tests exec playwright install --with-deps chromium firefox webkit
       # Firefox draws maps only with a window, so it gets a screen that nobody sees.
       - run: xvfb-run -a pnpm --dir tests e2e
+      - name: Offline means no connection at all
+        run: |
+          sudo apt-get install -y strace
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          cargo build --locked -p atlas
+          tests/offline.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() }}
         with:

@@ -46,7 +46,7 @@ type Props = {
   fields: Fields;
   /** Several entries at one place were chosen. */
   onGroup: (ids: string[]) => void;
-  onMove: (bounds: Frame) => void;
+  onMove: (bounds: Frame, zoom: number) => void;
   /** Shows this part of the Earth instead of the part looked at last. */
   frame?: Frame;
 };
@@ -99,7 +99,7 @@ export function WorldMap({ layers, fields, onGroup, onMove, frame: framed }: Pro
     const moved = () => {
       const { lng, lat } = m.getCenter().wrap();
       const b = m.getBounds();
-      latest.current.onMove([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+      latest.current.onMove([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], m.getZoom());
       if (own.current) useStore.getState().set({ camera: { lon: lng, lat, zoom: m.getZoom() } });
       setSpacing(arrowSpacing(m.getZoom()));
     };

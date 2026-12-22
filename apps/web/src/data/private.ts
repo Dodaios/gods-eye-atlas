@@ -6,6 +6,7 @@ const NO_LONGER_LIVE = 45_000;
 
 export const reader: Reader = {
   hasHistory: true,
+  hasParts: true,
   meta: () => ok(client.GET("/api/v1/meta")),
   sources: () => ok(client.GET("/api/v1/sources")),
   // The client library forgets that the pairs of a style have exactly two parts.
