@@ -5,6 +5,7 @@ use atlas_core::domain::*;
 use atlas_core::*;
 use common::*;
 use serde_json::json;
+use std::sync::Arc;
 
 fn h(n: i64) -> Duration {
     Duration::hours(n)
@@ -58,6 +59,59 @@ async fn people_cannot_refresh_faster_than_the_provider_permits_and_offline_mean
     l.atlas.tick().await;
     let s = &l.atlas.sources(&Viewer::OPERATOR).unwrap()[0].status;
     assert_eq!((s.state, s.consecutive_failures, s.record_count, s.next_refresh), (SourceState::Offline, 0, 1, None));
+}
+
+/// The desktop app and an MCP server share an installation: one of them asks the providers, and
+/// when it ends, the other one goes on.
+#[tokio::test]
+async fn one_program_looks_after_an_installation_and_another_takes_over() {
+    let source =
+        || fake(descriptor("s", kinds::EARTHQUAKE, DataPolicy::open(None)), |now| records(vec![quake("s", "a", 5.0, 1.0, now)], now));
+    let first = lab(vec![source()]);
+    let options = Options { connectors: vec![source()], secrets: Arc::new(MemorySecrets::default()), ..Options::new(first.dir.path()) };
+    let second = Atlas::open(options).unwrap();
+    assert!(first.atlas.is_keeper() && !second.is_keeper());
+    let count = |a: &Atlas| a.sources(&Viewer::OPERATOR).unwrap()[0].status.record_count;
+
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let running = tokio::spawn({
+        let second = second.clone();
+        async move { second.run(async { drop(stopped.await) }).await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    assert_eq!((second.is_keeper(), count(&second)), (false, 0), "it does not ask while the first one runs");
+    // What the first one stores is seen by the second.
+    first.atlas.tick().await;
+    assert_eq!(count(&second), 1);
+
+    let Lab { dir, atlas, clock: _ } = first;
+    drop(atlas);
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        while !second.is_keeper() {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the second one takes over");
+    stop.send(()).unwrap();
+    running.await.unwrap();
+    drop(dir);
+}
+
+#[tokio::test]
+async fn the_journal_can_be_filtered_by_source() {
+    let source = |id: &str| {
+        let (d, id) = (descriptor(id, kinds::EARTHQUAKE, DataPolicy::open(None)), id.to_owned());
+        fake(d, move |now| records(vec![quake(&id, "a", 5.0, 1.0, now)], now))
+    };
+    let l = lab(vec![source("one"), source("two")]);
+    l.atlas.tick().await;
+    let of = |id: &str| {
+        let f = ActivityFilter { source_id: Some(id.into()), ..Default::default() };
+        l.atlas.activity(&Viewer::OPERATOR, &f).unwrap()
+    };
+    assert!(!of("one").is_empty() && of("one").iter().all(|a| a.source_id.as_deref() == Some("one")));
+    assert!(of("three").is_empty());
 }
 
 #[tokio::test]

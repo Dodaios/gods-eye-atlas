@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Copy, ExternalLink } from "lucide-react";
+import { ArrowLeft, Copy, Crosshair, ExternalLink } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { reader } from "#reader";
 import { RecordActions } from "#workspaces";
@@ -9,6 +9,7 @@ import { type LoadedLayer, useRecord, useSeriesList, useSources } from "../data/
 import type { LayerView, RecordView } from "../data/schema";
 import { type Text, useText } from "../i18n";
 import type { DataFeature } from "../map/dataLayers";
+import { imageCorners } from "../map/scene";
 import { Ago, Button, Empty, Facts, Mark, Outside, Problem, State, useNow } from "../ui";
 import { readable } from "./words";
 
@@ -141,7 +142,7 @@ function FeatureList({ items }: { items: Item[] }) {
 }
 
 /** Only connects entries with each other and says nothing to people. */
-const INTERNAL = new Set(["series_id", "observed_series_id", "status_code"]);
+const INTERNAL = new Set(["series_id", "observed_series_id", "status_code", "image_corners"]);
 
 /** A value of unknown kind as plain text. It comes from outside, so it is never treated as markup. */
 function plain(value: unknown, text: Text): ReactNode {
@@ -192,7 +193,7 @@ function RecordDetails({ id, loaded }: { id: string; loaded: LoadedLayer[] }) {
         {r.summary && <p>{r.summary}</p>}
       </header>
       <RecordActions record={r} />
-      {preview && <Preview src={preview} />}
+      {preview && <Preview src={preview} corners={r.attributes?.image_corners} />}
       <RecordSeries record={r} />
       {attributes.length > 0 && (
         <section>
@@ -240,14 +241,24 @@ function RecordDetails({ id, loaded }: { id: string; loaded: LoadedLayer[] }) {
   );
 }
 
-function Preview({ src }: { src: string }) {
+function Preview({ src, corners }: { src: string; corners: unknown }) {
   const { t } = useText();
+  const flyTo = useStore((s) => s.flyTo);
+  const place = imageCorners(corners);
+  const show = () => {
+    if (place) flyTo({ lon: (place[0][0] + place[2][0]) / 2, lat: (place[0][1] + place[2][1]) / 2, zoom: 8 });
+  };
   const [state, setState] = useState<"wait" | "there" | "failed">("wait");
   if (state === "failed") return null;
   return (
     <figure className="preview">
       <img src={src} alt={t("record.preview")} onLoad={() => setState("there")} onError={() => setState("failed")} />
       {state === "wait" && <figcaption>{t("record.previewWait")}</figcaption>}
+      {state === "there" && place && (
+        <Button icon={<Crosshair size={14} />} onClick={show}>
+          {t("record.previewOnMap")}
+        </Button>
+      )}
     </figure>
   );
 }

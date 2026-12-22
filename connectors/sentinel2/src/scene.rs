@@ -1,6 +1,7 @@
 //! Scene names, their place in the bucket, and their STAC descriptions.
 
 use crate::ID;
+use crate::utm::Zone;
 use atlas_connector::ConnectorError;
 use atlas_connector::domain::*;
 use chrono::{Datelike, NaiveDate};
@@ -95,8 +96,22 @@ pub(crate) fn record(item: &Value, id: &SceneId, area: Option<&str>, url: &str, 
         .with_attr("processing_baseline", p["s2:processing_baseline"].clone())
         .with_attr("product", p["s2:product_uri"].clone())
         .with_attr("thumbnail_url", asset("thumbnail"))
+        .with_attr("image_corners", corners(item))
         .with_attr("scl_url", asset("scl"))
         .with_attr("visual_url", asset("visual")))
+}
+
+/// Where the corners of the picture lie: north-west, north-east, south-east, south-west. The
+/// footprint is no substitute, because it covers only the part that the satellite saw.
+fn corners(item: &Value) -> Option<[[f64; 2]; 4]> {
+    let zone = Zone::from_epsg(u16::try_from(item["properties"]["proj:epsg"].as_u64()?).ok()?)?;
+    let image = &item["assets"]["visual"];
+    let t: Vec<f64> = serde_json::from_value(image["proj:transform"].clone()).ok()?;
+    let [height, width]: [f64; 2] = serde_json::from_value(image["proj:shape"].clone()).ok()?;
+    let [dx, 0.0, west, 0.0, dy, north] = t[..] else { return None };
+    let (east, south) = (west + width * dx, north + height * dy);
+    let corners = [(west, north), (east, north), (east, south), (west, south)];
+    Some(corners.map(|(e, n)| zone.unproject(e, n).map(|x| (x * 1e5).round() / 1e5)))
 }
 
 /// The outline with a metre of precision and without repeated corners.

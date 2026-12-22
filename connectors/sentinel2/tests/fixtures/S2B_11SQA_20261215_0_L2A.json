@@ -96,7 +96,19 @@
   },
   "visual": {
    "href": "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/11/S/QA/2026/12/S2B_11SQA_20261215_0_L2A/TCI.tif",
-   "type": "image/tiff; application=geotiff; profile=cloud-optimized"
+   "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+   "proj:shape": [
+    10980,
+    10980
+   ],
+   "proj:transform": [
+    10.0,
+    0.0,
+    699960.0,
+    0.0,
+    -10.0,
+    4100040.0
+   ]
   },
   "thumbnail": {
    "href": "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/11/S/QA/2026/12/S2B_11SQA_20261215_0_L2A/preview.jpg",

@@ -49,7 +49,7 @@ use atlas_storage::{Db, StorageError};
 use sources::SourceEntry;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use tokio::sync::broadcast;
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -160,7 +160,7 @@ struct Inner {
     running: Mutex<BTreeMap<String, atlas_ai::CancellationToken>>,
     answers: Mutex<std::collections::VecDeque<Answer>>,
     /// Held while this process looks after the installation; see [`Atlas::is_keeper`].
-    lock: Option<std::fs::File>,
+    lock: OnceLock<std::fs::File>,
     last_maintenance: Mutex<Option<Timestamp>>,
 }
 
@@ -172,9 +172,7 @@ impl Atlas {
     pub fn open(options: Options) -> Result<Self> {
         let io = |e: std::io::Error| AtlasError::Internal(format!("{}: {e}", options.data_dir.display()));
         atlas_storage::private_dir(&options.data_dir).map_err(io)?;
-        let lock =
-            std::fs::File::options().create(true).truncate(false).write(true).open(options.data_dir.join("atlas.lock")).map_err(io)?;
-        let lock = lock.try_lock().is_ok().then_some(lock);
+        let lock = try_lock(&options.data_dir).map_err(io)?.map_or_else(OnceLock::new, OnceLock::from);
         let db = Db::open(&options.data_dir.join("atlas.db"))?;
         let offline = options.force_offline || db.setting::<bool>("offline")?.unwrap_or(false);
         let atlas = Atlas(Arc::new(Inner {
@@ -206,7 +204,18 @@ impl Atlas {
     /// started by some client. The first one is its keeper: only the keeper asks providers on a
     /// schedule and runs missions, so nothing happens twice.
     pub fn is_keeper(&self) -> bool {
-        self.0.lock.is_some()
+        self.0.lock.get().is_some()
+    }
+
+    /// Becomes the keeper if there is none any more.
+    fn take_over(&self) -> Result<bool> {
+        let lock = try_lock(&self.0.data_dir).map_err(|e| AtlasError::Internal(e.to_string()))?;
+        let Some(lock) = lock else { return Ok(false) };
+        if self.0.lock.set(lock).is_ok() {
+            self.sync_integrations()?;
+            self.recover_missions()?;
+        }
+        Ok(true)
     }
 
     /// `<user data>/gods-eye-atlas`, or `ATLAS_DATA_DIR`. All programs of one person share it.
@@ -265,8 +274,16 @@ impl Atlas {
     pub async fn run(&self, stop: impl Future<Output = ()>) {
         tokio::pin!(stop);
         if !self.is_keeper() {
-            tracing::warn!("another program looks after this installation; this one only reads and answers");
-            return stop.await;
+            tracing::warn!("another program looks after this installation; this one only reads and answers until that one ends");
+            let free = async {
+                while !self.take_over().unwrap_or(false) {
+                    tokio::time::sleep(TAKE_OVER_CHECK).await;
+                }
+            };
+            tokio::select! {
+                () = &mut stop => return,
+                () = free => tracing::info!("this program looks after the installation now"),
+            }
         }
         let every_second = |atlas: Atlas, job: Job| async move {
             let mut timer = tokio::time::interval(std::time::Duration::from_secs(1));
@@ -292,6 +309,15 @@ impl Atlas {
             () = every_second(self.clone(), Job::Maintenance) => {}
         }
     }
+}
+
+const TAKE_OVER_CHECK: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The lock of an installation, unless another program holds it. It ends with the file handle, so
+/// also when a program crashes.
+fn try_lock(data_dir: &Path) -> std::io::Result<Option<std::fs::File>> {
+    let file = std::fs::File::options().create(true).truncate(false).write(true).open(data_dir.join("atlas.lock"))?;
+    Ok(file.try_lock().is_ok().then_some(file))
 }
 
 #[derive(Clone, Copy)]

@@ -136,6 +136,7 @@ export const en = {
   "record.series": "Course",
   "record.gone": "This entry is no longer available.",
   "record.preview": "Preview image of the scene",
+  "record.previewOnMap": "See it on the map",
   "record.previewWait": "The preview is loaded from the archive once and then kept.",
 
   "time.label": "Moment shown",

@@ -856,6 +856,9 @@ dialog > header {
   width: 100%;
   border-radius: 4px;
 }
+.preview .button {
+  margin-top: 8px;
+}
 .preview figcaption {
   color: var(--ink-3);
 }

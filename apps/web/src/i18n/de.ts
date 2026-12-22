@@ -140,6 +140,7 @@ export const de: Record<keyof typeof en, string> & { [name: `${Names}.${string}`
   "record.series": "Verlauf",
   "record.gone": "Dieser Eintrag ist nicht mehr verfügbar.",
   "record.preview": "Vorschaubild der Szene",
+  "record.previewOnMap": "Auf der Karte ansehen",
   "record.previewWait": "Die Vorschau wird einmal aus dem Archiv geladen und dann behalten.",
 
   "time.label": "Gezeigter Zeitpunkt",

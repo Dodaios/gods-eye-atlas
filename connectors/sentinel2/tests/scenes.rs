@@ -77,6 +77,13 @@ async fn a_scene_becomes_a_record_with_footprint_clouds_and_links() {
     for (key, file) in [("thumbnail_url", "preview.jpg"), ("scl_url", "SCL.tif"), ("visual_url", "TCI.tif")] {
         assert_eq!(r.attributes[key], format!("{folder}/{file}"));
     }
+    // The satellite saw the whole tile this time, so the outline of the provider, which starts in the
+    // north-west and runs the other way round, has the corners of the picture. Five metres are half
+    // a pixel.
+    let corners: Vec<[f64; 2]> = serde_json::from_value(r.attributes["image_corners"].clone()).unwrap();
+    for (corner, seen) in corners.iter().zip([rings[0][0], rings[0][3], rings[0][2], rings[0][1]]) {
+        assert!((corner[0] - seen[0]).abs() < 5e-5 && (corner[1] - seen[1]).abs() < 5e-5, "{corner:?} {seen:?}");
+    }
     assert_eq!(b.data_timestamp, Some(r.event_time));
     let scene = Scene::try_from(r).unwrap();
     assert_eq!((scene.tile.as_str(), scene.acquired), ("11SQA", r.event_time));

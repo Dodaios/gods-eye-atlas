@@ -13,14 +13,16 @@ import {
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { Protocol } from "pmtiles";
 import { useEffect, useRef, useState } from "react";
+import { reader } from "#reader";
 import { useStore } from "../app/store";
-import type { LoadedLayer } from "../data/queries";
+import { type LoadedLayer, useRecord } from "../data/queries";
 import type { GridView } from "../data/schema";
 import { useText } from "../i18n";
 import { BELOW_LABELS, BELOW_LINES, basemap, MAP, SANS, SERIF } from "./basemap";
 import { ownerOf, type Properties, syncLayers, targets } from "./dataLayers";
 import type { Frame } from "./frame";
 import { drawMark, markName } from "./marks";
+import { imageCorners, showScene } from "./scene";
 import { arrows, EDGE, isobars, paint, SCALES } from "./weather";
 
 setWorkerUrl(workerUrl);
@@ -221,6 +223,7 @@ export function WorldMap({ layers, fields, onGroup, onMove, frame: framed }: Pro
         layers.map((l) => ({ view: l.view, data: l.data, heat: Boolean(heat[l.view.id]) })),
         drawn.current,
       );
+      if (map.current.getLayer("scene")) map.current.moveLayer("scene", BELOW_LABELS);
       for (const id of ["picked-area", "picked-point"]) map.current.moveLayer(id);
     }
   }, [layers, heat, ready]);
@@ -260,6 +263,26 @@ export function WorldMap({ layers, fields, onGroup, onMove, frame: framed }: Pro
       source?.setData(found ? found.geometry : none);
     }
   }, [selection, layers, ready]);
+
+  const { data: chosen } = useRecord(selection?.type === "record" ? selection.id : undefined);
+  const preview = chosen && reader.preview(chosen);
+  const corners = chosen && imageCorners(chosen.attributes?.image_corners);
+  const place = corners?.join();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `place` stands for the corners
+  useEffect(() => {
+    const m = map.current;
+    if (!ready || !m || !preview || !corners) return;
+    let current = true;
+    // The panel shows the same picture. Here it is asked for first, because the map would report one
+    // that is not there as an error.
+    const picture = new Image();
+    picture.onload = () => current && showScene(m, { url: picture.src, corners });
+    picture.src = preview;
+    return () => {
+      current = false;
+      if (map.current && m.style) showScene(m);
+    };
+  }, [preview, place, ready]);
 
   const edges = framed?.join();
   useEffect(() => {

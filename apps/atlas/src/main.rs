@@ -214,7 +214,8 @@ async fn main() -> anyhow::Result<()> {
         }
         Command::Users(Users::List) => {
             for u in open()?.users()? {
-                println!("{}\t{:?}\tsince {}", u.name, u.role, u.created_at.format("%Y-%m-%d"));
+                let role = serde_json::to_value(u.role)?;
+                println!("{}\t{}\tsince {}", u.name, role.as_str().unwrap_or_default(), u.created_at.format("%Y-%m-%d"));
             }
         }
         Command::Keys(Keys::Create { name, scopes, sources, expires_in_days, requests_per_minute }) => {
