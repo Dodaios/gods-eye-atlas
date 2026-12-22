@@ -138,6 +138,11 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Advisories of the web packages
         run: pnpm audit
+      - name: Every shipped package is named with its licence
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal && rustup default "$RUST_VERSION"
+          pnpm install --frozen-lockfile
+          node scripts/third-party-notices.mjs --check
 
   desktop:
     needs: web

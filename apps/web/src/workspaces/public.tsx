@@ -68,6 +68,11 @@ function About() {
           )}
         </section>
       ))}
+      <p>
+        <a href="./third-party-licences.txt" download="third-party-licences.txt">
+          {t("about.licences")}
+        </a>
+      </p>
     </div>
   );
 }

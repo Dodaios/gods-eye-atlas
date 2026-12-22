@@ -147,7 +147,12 @@ function General() {
         </>
       )}
       <Setting title={t("settings.about")} help={t("settings.aboutHelp")}>
-        <Facts rows={[[t("settings.version"), caller?.version]]} />
+        <div className="stack">
+          <Facts rows={[[t("settings.version"), caller?.version]]} />
+          <a href="./third-party-licences.txt" download="third-party-licences.txt">
+            {t("about.licences")}
+          </a>
+        </div>
       </Setting>
     </>
   );

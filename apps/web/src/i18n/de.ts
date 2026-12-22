@@ -30,6 +30,7 @@ export const de: Record<keyof typeof en, string> & { [name: `${Names}.${string}`
   "about.coverage": "Abdeckung",
   "about.provider": "Anbieter",
   "about.attribution": "Quellenangabe",
+  "about.licences": "Lizenzen der enthaltenen Software",
   "about.limits": "Bekannte Grenzen",
   "nav.map": "Weltkarte",
   "nav.board": "Forschungstafel",

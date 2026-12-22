@@ -26,6 +26,7 @@ export const en = {
   "about.coverage": "Coverage",
   "about.provider": "Provider",
   "about.attribution": "Attribution",
+  "about.licences": "Licences of the software in this program",
   "about.limits": "Known limits",
   "nav.map": "World map",
   "nav.board": "Research board",
