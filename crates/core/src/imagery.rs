@@ -38,6 +38,17 @@ impl Atlas {
 
     /// Compares the water surface in two stored scenes. Reads only the needed parts of both images.
     pub async fn water_change(&self, viewer: &Viewer, earlier: &str, later: &str, bbox: Option<BBox>) -> Result<WaterChange> {
+        Ok(self.measured_water_change(viewer, earlier, later, bbox).await?.0)
+    }
+
+    /// Also returns how many bytes were downloaded for it.
+    pub(crate) async fn measured_water_change(
+        &self,
+        viewer: &Viewer,
+        earlier: &str,
+        later: &str,
+        bbox: Option<BBox>,
+    ) -> Result<(WaterChange, u64)> {
         let scene = |id: &str| {
             let r = self.record(viewer, id)?.record;
             Scene::try_from(&r).map_err(|e| AtlasError::Invalid(e.to_string()))
@@ -45,10 +56,11 @@ impl Atlas {
         let (a, b) = (scene(earlier)?, scene(later)?);
         let entry = self.entry(SENTINEL)?;
         let http = self.fetcher_for(entry.connector.as_ref()).map_err(|e| AtlasError::Unavailable(e.to_string()))?;
-        water_change(&http, &a, &b, bbox).await.map_err(|e| match e {
+        let change = water_change(&http, &a, &b, bbox).await.map_err(|e| match e {
             atlas_connector::ConnectorError::Config(m) => AtlasError::Invalid(m),
             e => AtlasError::Unavailable(e.to_string()),
-        })
+        })?;
+        Ok((change, http.usage().snapshot().bytes))
     }
 
     /// The two newest usable scenes of one tile whose centre lies in `area`, earlier one first.

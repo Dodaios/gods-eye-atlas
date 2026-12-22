@@ -14,6 +14,7 @@ use atlas_storage::PointQuery;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::fmt::Write;
 
 const PARALLEL_MISSIONS: usize = 2;
@@ -607,10 +608,14 @@ impl Atlas {
         if self.0.network.is_offline() {
             return Ok(Outcome::Skipped("network use is switched off".into()));
         }
+        if m.used.download_bytes >= m.budget.download_bytes {
+            return Ok(Outcome::Skipped("the download budget is used up".into()));
+        }
         if !self.spend(&m.id, |u| u.image_previews += 2)? {
             return Ok(Outcome::Skipped("the image budget is used up".into()));
         }
-        let c = self.water_change(viewer, &a.record.id, &b.record.id, Some(area)).await?;
+        let (c, bytes) = self.measured_water_change(viewer, &a.record.id, &b.record.id, Some(area)).await?;
+        self.0.db.update_mission(&m.id, |m| m.used.download_bytes += bytes)?;
         let mut v = serde_json::to_value(&c).map_err(|e| AtlasError::Internal(e.to_string()))?;
         v.as_object_mut().map(|o| o.remove("raster"));
         v["records"] = json!([a.record.id, b.record.id]);
@@ -632,6 +637,9 @@ impl Atlas {
             Some(s) => self.0.db.series(s)?.place,
             None => m.title.clone(),
         };
+        if m.used.download_bytes >= m.budget.download_bytes {
+            return Ok(Outcome::Skipped("the download budget is used up".into()));
+        }
         let limit = 3u32.min(m.budget.documents.saturating_sub(m.used.documents));
         if limit == 0 || !self.spend(&m.id, |u| u.searches += 1)? {
             return Ok(Outcome::Skipped("the research budget is used up".into()));
@@ -680,6 +688,20 @@ impl Atlas {
         for e in parts["geospatial"]["new_events"].as_array().into_iter().flatten() {
             let id = e["record_id"].as_str().unwrap_or_default();
             check(format!("{id} is stored"), self.0.db.record(id).is_ok());
+        }
+        let i = &parts["image"];
+        if let (Some(gained), Some(lost), Some(a), Some(b), Some(area)) = (
+            i["gained_km2"].as_f64(),
+            i["lost_km2"].as_f64(),
+            i["water_fraction_a"].as_f64(),
+            i["water_fraction_b"].as_f64(),
+            i["compared_km2"].as_f64(),
+        ) {
+            // Two separate counts of the same pixels have to agree.
+            check(
+                format!("{gained:.2} km² gained − {lost:.2} km² lost fits the water in both scenes"),
+                (gained - lost - (b - a) * area).abs() < 0.01 + area * 1e-6,
+            );
         }
         let ok = checks.iter().all(|c| c["ok"] == true);
         Ok(Outcome::Done(json!({"verified": ok, "checks": checks})))
@@ -738,14 +760,9 @@ impl Atlas {
         }
         let (now, parts) = (self.now(), &s["parts"]);
         // Every round has a row of its own: the measurement on top, what follows from it below.
-        let row = self
-            .0
-            .db
-            .board(&m.board_id)?
-            .nodes
-            .iter()
-            .filter(|n| n.id.starts_with(&m.id) && n.id.ends_with("-series") && n.id != format!("{}-{}-series", m.id, m.cycle))
-            .count() as f64;
+        let cards = self.0.db.board(&m.board_id)?.nodes;
+        let rounds: BTreeSet<&str> = cards.iter().filter_map(|n| n.id.strip_prefix(&m.id)?.strip_prefix('-')?.split('-').next()).collect();
+        let row = rounds.iter().filter(|c| **c != m.cycle.to_string()).count() as f64;
         let top = row * 620.0;
         let card = |key: &str, node_type, class, title: String, body: String, [x, y]: [f64; 2], data: Value, role: &str| BoardNode {
             id: format!("{}-{}-{key}", m.id, m.cycle),
@@ -855,7 +872,7 @@ impl Atlas {
                 limits(i),
                 i["attribution"].as_str().unwrap_or_default()
             );
-            nodes.push(card(
+            let c = card(
                 "image",
                 NodeType::SatelliteImage,
                 EvidenceClass::Calculation,
@@ -864,7 +881,12 @@ impl Atlas {
                 [990.0, 190.0],
                 i.clone(),
                 "image",
-            ));
+            );
+            for (n, id) in i["records"].as_array().into_iter().flatten().filter_map(Value::as_str).enumerate() {
+                let scene = self.pin_record(&m.board_id, id, [990.0 + 330.0 * n as f64, top], "agent:image")?;
+                edges.push(link(&c, &scene, Relation::CalculatedFrom, EvidenceStatus::Computed, "Counts the pixels of this scene"));
+            }
+            nodes.push(c);
         }
         if let Some(text) = s["model"]["text"].as_str() {
             let supported = s["model"]["supported"] == true;
@@ -946,13 +968,7 @@ impl Atlas {
         }
         if parts["forecast"]["outside_previous_range"] == true {
             let (p, l) = (&parts["forecast"]["previous"], &parts["data"]["latest"]);
-            let text = format!(
-                "Measured {} at {}, expected between {} and {}.",
-                l["value"],
-                l["at"].as_str().unwrap_or_default(),
-                p["p10"],
-                p["p90"]
-            );
+            let text = format!("Measured {} at {}, expected between {} and {}.", l["value"], spoken(&l["at"]), p["p10"], p["p90"]);
             add("contradiction", "Measurement outside the predicted range".into(), text, "contradiction", true, verified, series.clone())?;
         }
         for (i, e) in parts["geospatial"]["new_events"].as_array().into_iter().flatten().enumerate().take(10) {
@@ -960,7 +976,7 @@ impl Atlas {
             let text = format!(
                 "{} at {}{distance}. Closeness in time and place alone says nothing about a connection.",
                 e["title"].as_str().unwrap_or_default(),
-                e["time"].as_str().unwrap_or_default()
+                spoken(&e["time"])
             );
             add(
                 &format!("event{i}"),
@@ -979,10 +995,15 @@ impl Atlas {
             add(
                 "image",
                 "Water surface in satellite scenes".into(),
-                format!("Between the two newest clear scenes, {gained:.1} km² of water were gained and {lost:.1} km² lost."),
+                format!(
+                    "Between {} and {}, {gained:.1} km² of water were gained and {lost:.1} km² lost in the {:.0} % of the area that both scenes show clearly.",
+                    spoken(&parts["image"]["acquired_a"]),
+                    spoken(&parts["image"]["acquired_b"]),
+                    100.0 * (1.0 - parts["image"]["unusable_share"].as_f64().unwrap_or(1.0)),
+                ),
                 "calculation",
                 false,
-                true,
+                verified,
                 records,
             )?;
         }

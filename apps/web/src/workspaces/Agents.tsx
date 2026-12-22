@@ -599,7 +599,12 @@ function Mission({ id }: { id: string }) {
               [t("mission.started"), full(m.starts_at)],
               [t("mission.ends"), full(m.ends_at)],
               [t("mission.next"), active && m.next_run_at && full(m.next_run_at)],
-              [t("mission.interval"), t("mission.hours", { n: number(m.interval_secs / 3600, 2) })],
+              [
+                t("mission.interval"),
+                m.interval_secs < 3600
+                  ? t("mission.minutes", { n: number(m.interval_secs / 60, 0) })
+                  : t("mission.hours", { n: number(m.interval_secs / 3600, 1) }),
+              ],
               [t("mission.sources"), m.source_ids.map((id) => sources?.find((s) => s.id === id)?.name ?? id).join(", ")],
               [t("agents.model"), m.model ?? t("mission.noModel")],
               [t("mission.research"), t(m.allow_research ? "yes" : "no")],
@@ -631,7 +636,7 @@ function Mission({ id }: { id: string }) {
         <h2>{t("mission.findings")}</h2>
         {view.data.findings.length === 0 && <p className="quiet">{t("mission.noFindings")}</p>}
         <ul className="findings">
-          {[...view.data.findings].reverse().map((f) => (
+          {view.data.findings.map((f) => (
             <li key={f.id} className={f.notable ? "notable" : ""}>
               <h3>{f.title}</h3>
               <p>{f.text}</p>
@@ -651,6 +656,8 @@ function Mission({ id }: { id: string }) {
             <ol className="steps">
               {view.data.steps
                 .filter((s) => s.cycle === c)
+                // They come newest first; within a round people read what happened first.
+                .reverse()
                 .map((s) => (
                   <StepRow key={s.key} step={s} />
                 ))}
