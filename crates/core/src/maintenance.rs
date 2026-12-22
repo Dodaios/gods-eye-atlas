@@ -3,6 +3,8 @@ use atlas_domain::{Duration, Timestamp};
 use std::path::{Path, PathBuf};
 
 const JOURNAL_DAYS: i64 = 90;
+/// As long can the removal of a card be undone.
+const REMOVED_CARDS_DAYS: i64 = 30;
 
 impl Atlas {
     pub(crate) async fn maintain_if_due(&self) {
@@ -35,6 +37,7 @@ impl Atlas {
             }
         }
         self.0.db.trim_activity(now - Duration::days(JOURNAL_DAYS))?;
+        self.0.db.forget_removed_cards(now - Duration::days(REMOVED_CARDS_DAYS))?;
         Ok(removed)
     }
 

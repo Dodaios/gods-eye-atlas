@@ -3,6 +3,7 @@ use atlas_domain::{Audience, Stream};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct PublishReport {
@@ -19,7 +20,7 @@ impl Atlas {
     /// because this function never reads them.
     pub fn publish(&self, dir: &Path) -> Result<PublishReport> {
         let viewer = Viewer::new(Audience::PublicWeb);
-        let mut out = Files { dir, files: 0, bytes: 0 };
+        let mut out = Files { dir, written: BTreeSet::new(), bytes: 0 };
         let mut report = PublishReport { files: 0, bytes: 0, sources: vec![], left_out: vec![] };
         for s in self.sources(&Viewer::OPERATOR)? {
             let id = s.descriptor.id.clone();
@@ -36,7 +37,7 @@ impl Atlas {
                 // Errors may name internal addresses, and the visitor cannot act on them.
                 json!({"id": s.descriptor.id, "name": s.descriptor.name, "provider": s.descriptor.provider, "provider_url": s.descriptor.provider_url,
                     "description": s.descriptor.description, "documentation_url": s.descriptor.documentation_url, "license": s.descriptor.license,
-                    "coverage": s.descriptor.coverage, "kinds": s.descriptor.kinds, "known_limitations": s.descriptor.known_limitations, "simulated": false,
+                    "coverage": s.descriptor.coverage, "kinds": s.descriptor.kinds, "known_limitations": s.descriptor.known_limitations, "simulated": s.descriptor.simulated,
                     "update_interval_secs": s.descriptor.update_interval_secs, "freshness": s.descriptor.freshness,
                     "status": {"source_id": s.status.source_id, "state": s.status.state, "enabled": s.status.enabled, "last_success": s.status.last_success,
                                "data_timestamp": s.status.data_timestamp, "record_count": s.status.record_count}})
@@ -51,7 +52,7 @@ impl Atlas {
             let f = RecordFilter {
                 kinds: vec![l.spec.kind.clone()],
                 source_ids: vec![l.source_id.clone()],
-                from: l.spec.window_hours.map(|h| self.now() - Duration::hours(i64::from(h))),
+                from: l.spec.window_hours.map(|h| read::hours_before(self.now(), i64::from(h))).transpose()?,
                 valid_at: l.spec.window_hours.is_none().then(|| self.now()),
                 limit: Some(1000),
                 ..Default::default()
@@ -83,7 +84,8 @@ impl Atlas {
         }
         out.write("places.json", &places::all())?;
         out.write("meta.json", &json!({"generated_at": self.now(), "version": env!("CARGO_PKG_VERSION"), "attribution": self.attribution(report.sources.clone())}))?;
-        (report.files, report.bytes) = (out.files, out.bytes);
+        out.remove_leftovers()?;
+        (report.files, report.bytes) = (out.written.len(), out.bytes);
         let mut a = Activity::new(
             Stream::System,
             "publisher",
@@ -104,11 +106,30 @@ pub(crate) fn file_name(id: &str) -> String {
 
 struct Files<'a> {
     dir: &'a Path,
-    files: usize,
+    written: BTreeSet<String>,
     bytes: u64,
 }
 
+/// Names what the last run wrote, so that the next one can take away what is no longer published.
+const LIST: &str = "files.json";
+
 impl Files<'_> {
+    /// Deletes files of an earlier run that this one did not write. Nothing else in the folder is
+    /// touched.
+    fn remove_leftovers(&mut self) -> Result<()> {
+        let list = self.dir.join(LIST);
+        let earlier: Vec<String> = std::fs::read(&list).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let plain = |n: &str| Path::new(n).components().all(|c| matches!(c, std::path::Component::Normal(_)));
+        for name in earlier.iter().filter(|n| plain(n) && !self.written.contains(*n) && *n != LIST) {
+            match std::fs::remove_file(self.dir.join(name)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(AtlasError::Internal(format!("{name}: {e}"))),
+                _ => {}
+            }
+        }
+        let names: Vec<_> = self.written.iter().cloned().collect();
+        self.write(LIST, &names)
+    }
+
     fn write(&mut self, name: &str, value: &impl Serialize) -> Result<()> {
         let path = self.dir.join(name);
         let fail = |e: std::io::Error| AtlasError::Internal(format!("{}: {e}", path.display()));
@@ -118,7 +139,7 @@ impl Files<'_> {
         let part = path.with_extension("part");
         std::fs::write(&part, &body).map_err(fail)?;
         std::fs::rename(&part, &path).map_err(fail)?;
-        self.files += 1;
+        self.written.insert(name.to_owned());
         self.bytes += body.len() as u64;
         Ok(())
     }

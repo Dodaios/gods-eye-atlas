@@ -563,4 +563,7 @@ export const workDe: Record<keyof typeof workEn, string> = {
   "model.seasonal_naive": "Wiederholt die Werte der gleichen Uhrzeit vom letzten Tag.",
   "model.daily_pattern": "Letzter Wert plus mittlerer Tagesgang und abklingender Trend aus drei Tagen.",
   "model.autoregression": "Berechnet jede Änderung aus den unmittelbar vorangegangenen.",
+  "board.notShared": "Nicht für dich freigegeben",
+  "board.notSharedHelp": "Diese Karte gibt Daten einer Quelle wieder, auf die du keinen Zugriff hast.",
+  "mission.traced": "die Zahlen stehen in den Quellen, die Worte sind ungeprüft",
 };

@@ -55,15 +55,26 @@ impl Caller {
         }
     }
 
+    /// What to remember of the caller of something that goes on by itself.
+    pub fn owner(&self) -> Owner {
+        match self {
+            Caller::Operator => Owner::Operator,
+            Caller::User(u) => Owner::User(u.id.clone()),
+            Caller::Key(k) => Owner::Key(k.id.clone()),
+        }
+    }
+
     pub fn viewer(&self) -> Viewer {
         match self {
             Caller::Operator => Viewer::OPERATOR,
             Caller::User(u) if u.role == Role::Admin => Viewer::OPERATOR,
             Caller::User(_) => Viewer::new(Audience::Member),
             Caller::Key(k) => Viewer {
-                audience: Audience::ApiClient,
                 source_ids: Some(k.source_ids.clone()),
                 boards: k.scopes.contains(&Scope::BoardsRead),
+                missions: k.scopes.contains(&Scope::MissionsRead),
+                administration: k.scopes.contains(&Scope::Admin),
+                ..Viewer::new(Audience::ApiClient)
             },
         }
     }
@@ -201,10 +212,9 @@ impl Atlas {
     }
 
     pub fn revoke_api_key(&self, id: &str, actor: &str) -> Result<ApiKey> {
-        let mut k = self.0.db.api_key(id)?;
-        if k.revoked_at.is_none() {
-            k.revoked_at = Some(self.now());
-            self.0.db.update_api_key(&k)?;
+        let ended = self.0.db.revoke_api_key(id, self.now())?;
+        let k = self.0.db.api_key(id)?;
+        if ended {
             self.log_system(actor, "revoke_key", &format!("API key “{}” ({}…) revoked", k.name, k.prefix));
         }
         Ok(k)
@@ -214,15 +224,32 @@ impl Atlas {
     pub fn authenticate_key(&self, secret: &str) -> Result<ApiKey> {
         let refuse = || AtlasError::Forbidden("the API key is unknown, expired or revoked".into());
         let now = self.now();
-        let mut k = self.0.db.api_key_by_hash(&digest(secret))?.ok_or_else(refuse)?;
-        if k.revoked_at.is_some() || k.expires_at.is_some_and(|e| e <= now) {
+        let k = self.0.db.api_key_by_hash(&digest(secret))?.ok_or_else(refuse)?;
+        if !is_valid(&k, now) {
             return Err(refuse());
         }
         if k.last_used_at.is_none_or(|t| now - t > Duration::minutes(1)) {
-            k.last_used_at = Some(now);
-            self.0.db.update_api_key(&k)?;
+            self.0.db.touch_api_key(&k.id, now)?;
         }
         Ok(k)
+    }
+
+    /// The caller behind something that goes on by itself, with the rights they have now.
+    pub(crate) fn caller_of(&self, owner: &Owner) -> Result<Caller> {
+        match owner {
+            Owner::Operator => Ok(Caller::Operator),
+            Owner::User(id) => {
+                let user = self.0.db.users()?.into_iter().find(|u| &u.id == id);
+                user.map(Caller::User).ok_or_else(|| AtlasError::Forbidden("the person who started this no longer has an account".into()))
+            }
+            Owner::Key(id) => {
+                let key = self.0.db.api_key(id)?;
+                if !is_valid(&key, self.now()) {
+                    return Err(AtlasError::Forbidden("the API key that started this is expired or revoked".into()));
+                }
+                Ok(Caller::Key(key))
+            }
+        }
     }
 
     pub fn users(&self) -> Result<Vec<User>> {
@@ -280,6 +307,10 @@ impl Atlas {
     pub fn sign_out(&self, secret: &str) -> Result<()> {
         Ok(self.0.db.delete_session(&digest(secret))?)
     }
+}
+
+fn is_valid(k: &ApiKey, now: Timestamp) -> bool {
+    k.revoked_at.is_none() && k.expires_at.is_none_or(|e| e > now)
 }
 
 fn hash_password(p: &str) -> Result<String> {

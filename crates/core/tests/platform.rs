@@ -247,8 +247,11 @@ async fn two_earthquakes_are_compared_with_a_traceable_calculation() {
     l.atlas.tick().await;
     let a = &l.atlas;
     let b = a.create_board("Depths", "", "op").unwrap();
-    let (x, y) = (a.pin_record(&b.id, "s:a", [0.0, 0.0], "op").unwrap(), a.pin_record(&b.id, "s:b", [300.0, 0.0], "op").unwrap());
-    let c = a.compare_cards(&b.id, &x.id, &y.id, "depth_km", "op").unwrap();
+    let (x, y) = (
+        a.pin_record(&Viewer::OPERATOR, &b.id, "s:a", [0.0, 0.0], "op").unwrap(),
+        a.pin_record(&Viewer::OPERATOR, &b.id, "s:b", [300.0, 0.0], "op").unwrap(),
+    );
+    let c = a.compare_cards(&Viewer::OPERATOR, &b.id, &x.id, &y.id, "depth_km", "op").unwrap();
     assert_eq!(c.title, "Difference in depth: +23.5 km");
     assert_eq!(c.data["formula"], "33.5 km − 10 km = 23.5 km");
     let v = a.board(&Viewer::OPERATOR, &b.id).unwrap();
@@ -272,10 +275,10 @@ async fn two_earthquakes_are_compared_with_a_traceable_calculation() {
     // Undo: deleting and restoring the calculation gives the same result again.
     let old = v.nodes.iter().find(|n| n.node.id == c.id).unwrap().node.clone();
     let edges: Vec<_> = v.edges.iter().filter(|e| e.from == c.id).cloned().collect();
-    a.change_board(&b.id, BoardPatch { delete_nodes: vec![c.id.clone()], ..Default::default() }, "op").unwrap();
+    a.change_board(&Viewer::OPERATOR, &b.id, BoardPatch { delete_nodes: vec![c.id.clone()], ..Default::default() }, "op").unwrap();
     let mut forged = old.clone();
     forged.data["difference"] = json!(9999.0);
-    a.change_board(&b.id, BoardPatch { nodes: vec![forged], edges, ..Default::default() }, "op").unwrap();
+    a.change_board(&Viewer::OPERATOR, &b.id, BoardPatch { nodes: vec![forged], edges, ..Default::default() }, "op").unwrap();
     let back = a.board(&Viewer::OPERATOR, &b.id).unwrap();
     assert_eq!(
         back.nodes.iter().find(|n| n.node.id == c.id).unwrap().node.data["difference"],
@@ -283,7 +286,7 @@ async fn two_earthquakes_are_compared_with_a_traceable_calculation() {
         "calculations are repeated, not believed"
     );
 
-    let md = a.export_board(&b.id, ExportFormat::Markdown).unwrap();
+    let md = a.export_board(&Viewer::OPERATOR, &b.id, ExportFormat::Markdown).unwrap();
     assert!(md.contains("33.5 km − 10 km = 23.5 km") && md.contains("Data from s") && md.contains("does not state a cause"));
 }
 
@@ -298,7 +301,9 @@ async fn cards_cannot_pretend_to_be_evidence() {
     let card = |id: &str, t: &str, c: &str| -> BoardNode {
         serde_json::from_value(json!({"id": id, "board_id": b.id, "node_type": t, "class": c, "title": "x", "x": 0, "y": 0, "created_by": "s", "created_at": start(), "updated_at": start()})).unwrap()
     };
-    let put = |n: Vec<BoardNode>, e: Vec<BoardEdge>| a.change_board(&b.id, BoardPatch { nodes: n, edges: e, ..Default::default() }, "op");
+    let put = |n: Vec<BoardNode>, e: Vec<BoardEdge>| {
+        a.change_board(&Viewer::OPERATOR, &b.id, BoardPatch { nodes: n, edges: e, ..Default::default() }, "op")
+    };
     assert!(put(vec![card("1", "measurement", "observation")], vec![]).is_err());
     assert!(put(vec![card("1", "note", "observation")], vec![]).is_err());
     assert!(put(vec![card("1", "calculation", "calculation")], vec![]).is_err());

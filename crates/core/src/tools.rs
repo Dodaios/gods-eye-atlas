@@ -336,10 +336,24 @@ fn source_ref(a: &Atlas, r: &RecordView) -> SourceRef {
         source_id: r.record.source_id.clone(),
         title: r.record.title.clone(),
         url: r.record.url.clone().or_else(|| d.as_ref().map(|d| d.provider_url.clone())),
-        attribution: d.map(|d| d.license.attribution),
+        attribution: a.attribution([r.record.source_id.clone()]).pop().map(|a| a.text),
         observed_at: Some(r.record.event_time),
         retrieved_at: Some(r.record.retrieved_at),
     }
+}
+
+/// A source as such, where a result repeats something of it without naming a record.
+fn whole_source(a: &Atlas, id: &str) -> Option<SourceRef> {
+    let d = a.descriptor(id).ok()?;
+    let attribution = a.attribution([id.to_owned()]).pop().map(|a| a.text);
+    Some(SourceRef {
+        source_id: id.to_owned(),
+        title: d.name,
+        url: Some(d.provider_url),
+        attribution,
+        observed_at: None,
+        retrieved_at: None,
+    })
 }
 
 fn position(place: &Option<String>, lon: Option<f64>, lat: Option<f64>) -> Result<Option<(String, [f64; 2])>> {
@@ -374,6 +388,9 @@ fn compact(r: &RecordView) -> Value {
         if !value.is_null() {
             v[key] = value;
         }
+    }
+    if r.simulated {
+        v["simulated"] = json!(true);
     }
     if let Some(g) = &x.geometry {
         let [lon, lat] = g.center();
@@ -833,7 +850,9 @@ fn research_board(a: &Atlas, v: &Viewer, q: BoardArg) -> Result<ToolResult> {
         .iter()
         .map(|e| json!({"from": e.from, "to": e.to, "relation": e.relation, "status": e.status, "reason": e.justification}))
         .collect();
-    result(json!({"title": b.board.title, "description": b.board.description, "cards": cards, "connections": links}), vec![], false)
+    let used: BTreeSet<_> = b.nodes.iter().flat_map(|n| n.node.source_id.iter().chain(&n.node.derived_from)).collect();
+    let sources = used.into_iter().filter_map(|id| whole_source(a, id)).collect();
+    result(json!({"title": b.board.title, "description": b.board.description, "cards": cards, "connections": links}), sources, false)
 }
 
 fn list_tools(a: &Atlas, _: &Viewer, _: Nothing) -> Result<ToolResult> {

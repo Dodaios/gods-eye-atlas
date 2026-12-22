@@ -563,4 +563,7 @@ export const workEn = {
   "model.seasonal_naive": "Repeats the values of the same time of day on the latest day.",
   "model.daily_pattern": "Latest value plus the average daily pattern and fading trend of three days.",
   "model.autoregression": "Predicts each change from the changes just before it.",
+  "board.notShared": "Not shared with you",
+  "board.notSharedHelp": "This card repeats data of a source you have no access to.",
+  "mission.traced": "its numbers occur in the sources, its words are unchecked",
 };

@@ -108,6 +108,10 @@ pub struct BoardNode {
     pub record: Option<Record>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_id: Option<String>,
+    /// Sources whose contents this card repeats in its own words or numbers, given by the
+    /// application. Only who may see all of them may see the card.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub derived_from: Vec<String>,
     /// Inputs and result of a calculation, or other structured content.
     #[serde(default)]
     pub data: Value,

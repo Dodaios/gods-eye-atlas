@@ -184,7 +184,7 @@ impl Atlas {
         let data_timestamp = batch.data_timestamp;
         self.store(&d, batch, now, &mut report)?;
         report.duration_ms = started.elapsed().as_millis() as u64;
-        self.0.db.set_health(&HealthRow {
+        self.0.db.note_refresh(&HealthRow {
             source_id: id.to_owned(),
             enabled: true,
             last_attempt: Some(now),

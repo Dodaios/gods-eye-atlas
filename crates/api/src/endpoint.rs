@@ -4,8 +4,8 @@
 use crate::{Ctx, Problem, Server, problem};
 use atlas_core::domain::BBox;
 use atlas_core::{AtlasError, Caller, Permission, Result};
-use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, RawPathParams, RawQuery};
+use axum::body::{Body, Bytes};
+use axum::extract::{ConnectInfo, RawPathParams, RawQuery};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodFilter, on};
@@ -17,6 +17,7 @@ use schemars::generate::{SchemaGenerator, SchemaSettings};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 /// For endpoints without parameters or body.
@@ -221,11 +222,13 @@ impl Api {
         let mut r = Router::new();
         for e in &self.endpoints {
             let (handler, permission, server) = (e.handler.clone(), e.permission, server.clone());
+            let max_body = e.max_body;
             let serve = move |caller: Option<Extension<Caller>>,
                               path: RawPathParams,
+                              peer: Option<Extension<ConnectInfo<SocketAddr>>>,
                               headers: HeaderMap,
                               RawQuery(query): RawQuery,
-                              body: Bytes| {
+                              body: Body| {
                 let (handler, server) = (handler.clone(), server.clone());
                 async move {
                     let caller = match (caller, permission) {
@@ -240,6 +243,14 @@ impl Api {
                         // Has no rights; endpoints without a permission do not ask for any.
                         (None, None) => crate::guard::nobody(),
                     };
+                    // Read only now: whoever may not do this cannot make the server hold a large body.
+                    let body = match axum::body::to_bytes(body, max_body).await {
+                        Ok(b) => b,
+                        Err(_) => {
+                            let limit = format!("At most {} kB can be sent here.", max_body / 1024);
+                            return problem(StatusCode::PAYLOAD_TOO_LARGE, "Too large", &limit);
+                        }
+                    };
                     let path = path.iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
                     let ctx = Ctx {
                         atlas: server.0.atlas.clone(),
@@ -247,11 +258,13 @@ impl Api {
                         caller,
                         path,
                         session: crate::guard::cookie(&headers).map(str::to_owned),
+                        address: crate::guard::address(&headers, peer.map(|p| p.0.0.ip())),
+                        headers,
                     };
                     handler(ctx, Input { query, body }).await.unwrap_or_else(|e| Problem(e).into_response())
                 }
             };
-            r = r.route(&format!("/api/v1{}", e.path), on(e.method.filter(), serve).layer(DefaultBodyLimit::max(e.max_body)));
+            r = r.route(&format!("/api/v1{}", e.path), on(e.method.filter(), serve));
         }
         let unknown = || async { problem(StatusCode::NOT_FOUND, "Not found", "There is no such endpoint. See /api/v1/openapi.json.") };
         r.route("/api/{*rest}", axum::routing::any(unknown))

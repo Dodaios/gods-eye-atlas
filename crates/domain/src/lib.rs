@@ -19,7 +19,7 @@ pub use activity::{Activity, Outcome, Stream};
 pub use board::{Board, BoardContent, BoardEdge, BoardNode, EvidenceClass, EvidenceStatus, NodeType, Relation};
 pub use geo::{BBox, GeoError, Geometry, haversine_km, normalize_longitude};
 pub use grid::Grid;
-pub use mission::{BudgetUsed, Finding, Mission, MissionBudget, MissionState, MissionStep, StepStatus};
+pub use mission::{BudgetUsed, Finding, Mission, MissionBudget, MissionState, MissionStep, Owner, StepStatus};
 pub use policy::{Audience, Classification, DataPolicy, Denied};
 pub use record::{Record, RecordStatus, Revision, kinds};
 pub use series::{Point, Series, SeriesBatch, SeriesKind};

@@ -1,3 +1,4 @@
+use crate::read::hours_before;
 use crate::{Atlas, AtlasError, Result, SeriesView, Viewer};
 use atlas_domain::*;
 use atlas_forecast::{Change, Evaluation, ForecastError, ForecastOptions, LocalForecast, detect_change, evaluate_official, forecast};
@@ -39,7 +40,7 @@ impl Atlas {
     /// at that time is used, so that a past forecast can be checked against what followed.
     pub fn forecast(&self, viewer: &Viewer, series_id: &str, hours: u32, as_of: Option<Timestamp>) -> Result<ForecastView> {
         let now = as_of.unwrap_or_else(|| self.now());
-        let q = PointQuery { from: Some(now - Duration::days(HISTORY_DAYS)), to: Some(now), as_of, latest_issue: false };
+        let q = PointQuery { from: Some(hours_before(now, 24 * HISTORY_DAYS)?), to: Some(now), as_of, latest_issue: false };
         let observed = self.series(viewer, series_id, &q)?;
         if observed.series.kind != SeriesKind::Observation {
             return Err(AtlasError::Invalid("choose a measured series; this one is a forecast".into()));
@@ -63,7 +64,7 @@ impl Atlas {
 }
 
 /// Whether `f` is a forecast of what `o` measures: same quantity, unit and place.
-fn predicts(f: &Series, o: &Series) -> bool {
+pub(crate) fn predicts(f: &Series, o: &Series) -> bool {
     let near = match (f.lon.zip(f.lat), o.lon.zip(o.lat)) {
         (Some(a), Some(b)) => haversine_km(a.into(), b.into()) < 2.0,
         _ => f.place.eq_ignore_ascii_case(&o.place),

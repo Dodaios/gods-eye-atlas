@@ -40,7 +40,7 @@ impl Server {
             async move { atlas.run(wait(stopped)).await }
         });
         let routes = atlas_mcp::http_routes(atlas.clone());
-        let router = atlas_api::Server::new(atlas, Mode::Local { token: Some(token) }, Some(web_dir)).router(routes);
+        let router = atlas_api::Server::new(atlas, Mode::Local { token: Some(token) }, Some(web_dir)).service(routes);
         let server = tokio::spawn(axum::serve(listener, router).with_graceful_shutdown(wait(stopped)).into_future());
         Ok(Server { address, stop, schedule, server })
     }

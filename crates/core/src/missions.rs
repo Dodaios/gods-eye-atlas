@@ -6,8 +6,11 @@
 //! are checked before anything is spent, and no step can raise them.
 
 use crate::boards::edge;
-use crate::{Atlas, AtlasError, RecordFilter, Result, Viewer, ai, checked_text, new_id};
+use crate::forecasts::predicts;
+use crate::read::EVERY_FIELD;
+use crate::{Atlas, AtlasError, Caller, Permission, RecordFilter, Result, Viewer, ai, checked_text, new_id};
 use atlas_ai::{Budget, CancellationToken, StopReason, Task, Verdict};
+use atlas_connector_sentinel2::ID as SENTINEL;
 use atlas_domain::*;
 use atlas_forecast::ChangeClass;
 use atlas_storage::PointQuery;
@@ -18,6 +21,9 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 const PARALLEL_MISSIONS: usize = 2;
+/// Kinds of records a mission looks for in its area.
+const AREA_KINDS: [&str; 3] = [kinds::EARTHQUAKE, kinds::NATURAL_EVENT, "public_alert"];
+const BILLABLE: &str = "missions use only models that are free of charge";
 const MAX_DAYS: i64 = 31;
 const MIN_INTERVAL_SECS: u64 = 60;
 
@@ -92,12 +98,62 @@ impl From<atlas_storage::StorageError> for Halt {
 }
 
 impl Atlas {
-    pub fn missions(&self) -> Result<Vec<Mission>> {
-        Ok(self.0.db.missions()?)
+    pub fn missions(&self, viewer: &Viewer) -> Result<Vec<Mission>> {
+        Ok(self.0.db.missions()?.into_iter().filter(|m| self.may_see_mission(viewer, m)).collect())
     }
 
-    pub fn mission(&self, id: &str) -> Result<MissionView> {
-        let mission = self.0.db.mission(id)?;
+    /// The steps and findings of a mission repeat what it read, so whoever sees them has to have
+    /// access to all of it.
+    fn may_see_mission(&self, viewer: &Viewer, m: &Mission) -> bool {
+        *viewer == Viewer::OPERATOR || viewer.missions && m.read_from.iter().all(|s| self.may_see_field(viewer, s, EVERY_FIELD))
+    }
+
+    fn open_mission(&self, viewer: &Viewer, id: &str) -> Result<Mission> {
+        let m = self.0.db.mission(id)?;
+        if self.may_see_mission(viewer, &m) {
+            Ok(m)
+        } else {
+            Err(AtlasError::Forbidden("this mission used sources you have no access to".into()))
+        }
+    }
+
+    /// Sources of the followed series and of the official forecasts for it.
+    fn followed_sources(&self, viewer: &Viewer, series_id: Option<&str>) -> Result<Vec<String>> {
+        let Some(id) = series_id else { return Ok(vec![]) };
+        let s = self.0.db.series(id)?;
+        self.check(viewer, &s.source_id)?;
+        let mut all = BTreeSet::from([s.source_id.clone()]);
+        all.extend(self.list_series(viewer)?.into_iter().filter(|f| predicts(f, &s)).map(|f| f.source_id));
+        Ok(all.into_iter().collect())
+    }
+
+    /// The rights a mission has now: those of whoever started it, limited to the chosen sources.
+    fn mission_rights(&self, m: &Mission) -> Result<(Caller, Viewer)> {
+        let caller = self.caller_of(&m.owner)?;
+        caller.require(Permission::MissionsWrite)?;
+        let mut viewer = Viewer { boards: true, ..caller.viewer() };
+        if !m.source_ids.is_empty() {
+            let mut chosen = m.source_ids.clone();
+            chosen.extend(self.followed_sources(&viewer, m.series_id.as_deref())?);
+            chosen.retain(|s| self.may_see(&viewer, s));
+            viewer.source_ids = Some(chosen);
+        }
+        Ok((caller, viewer))
+    }
+
+    /// Everything a cycle of this mission can come across.
+    fn sources_in_reach(&self, m: &Mission, viewer: &Viewer) -> Result<Vec<String>> {
+        let mut all: BTreeSet<String> = self.followed_sources(viewer, m.series_id.as_deref())?.into_iter().collect();
+        all.extend(self.grids(viewer)?.into_iter().map(|g| g.source_id));
+        if m.area.is_some() {
+            let seen = |k: &String| AREA_KINDS.contains(&k.as_str()) || k == kinds::SATELLITE_SCENE;
+            all.extend(self.sources(viewer)?.into_iter().filter(|s| s.descriptor.kinds.iter().any(seen)).map(|s| s.descriptor.id));
+        }
+        Ok(all.into_iter().collect())
+    }
+
+    pub fn mission(&self, viewer: &Viewer, id: &str) -> Result<MissionView> {
+        let mission = self.open_mission(viewer, id)?;
         let mut steps = self.0.db.steps(id)?;
         steps.reverse();
         steps.truncate(200);
@@ -106,8 +162,9 @@ impl Atlas {
         Ok(MissionView { mission, steps, findings })
     }
 
-    pub fn create_mission(&self, d: MissionDraft, actor: &str) -> Result<Mission> {
-        let now = self.now();
+    pub fn create_mission(&self, d: MissionDraft, caller: &Caller) -> Result<Mission> {
+        let (now, actor, viewer) = (self.now(), caller.name(), caller.viewer());
+        let actor = actor.as_str();
         let title = checked_text("the title", &d.title, 160)?;
         if d.budget.external_cost_cents > 0 {
             return Err(AtlasError::Invalid("missions cannot spend money; the external budget must be 0".into()));
@@ -126,16 +183,25 @@ impl Atlas {
         {
             return Err(AtlasError::Invalid("a mission follows measurements, not a forecast".into()));
         }
+        self.followed_sources(&viewer, d.series_id.as_deref())?;
         for s in &d.source_ids {
-            self.descriptor(s)?;
+            self.check(&viewer, s)?;
         }
         if let Some(m) = &d.model {
-            self.resolve_model(Some(m))?;
+            caller.require(Permission::UseAi)?;
+            if self.resolve_model(Some(m))?.0.info().billable {
+                return Err(AtlasError::Invalid(BILLABLE.into()));
+            }
         }
         let starts_at = d.starts_at.unwrap_or(now).max(now);
+        if starts_at - now > Duration::days(366) {
+            return Err(AtlasError::Invalid("a mission starts within a year".into()));
+        }
         let board = self.create_board(&title, &d.objective, actor)?;
         let m = Mission {
             id: new_id("mission"),
+            owner: caller.owner(),
+            read_from: vec![],
             title,
             objective: d.objective.chars().take(4000).collect(),
             series_id: d.series_id,
@@ -157,6 +223,8 @@ impl Atlas {
             created_at: now,
             updated_at: now,
         };
+        let read_from = self.sources_in_reach(&m, &self.mission_rights(&m)?.1)?;
+        let m = Mission { read_from, ..m };
         self.0.db.create_mission(&m)?;
         self.log_mission(
             &m,
@@ -196,21 +264,23 @@ impl Atlas {
         }
     }
 
-    pub fn pause_mission(&self, id: &str, actor: &str) -> Result<Mission> {
+    pub fn pause_mission(&self, viewer: &Viewer, id: &str, actor: &str) -> Result<Mission> {
+        self.open_mission(viewer, id)?;
         let m = self.set_mission_state(id, MissionState::Paused, None, actor)?;
         self.interrupt(id);
         Ok(m)
     }
 
-    pub fn resume_mission(&self, id: &str, actor: &str) -> Result<Mission> {
-        if !matches!(self.0.db.mission(id)?.state, MissionState::Paused | MissionState::Blocked) {
+    pub fn resume_mission(&self, viewer: &Viewer, id: &str, actor: &str) -> Result<Mission> {
+        if !matches!(self.open_mission(viewer, id)?.state, MissionState::Paused | MissionState::Blocked) {
             return Err(AtlasError::Conflict("only a paused or blocked mission can be resumed".into()));
         }
         self.set_mission_state(id, MissionState::Waiting, None, actor)
     }
 
     /// Final. The database refuses every later change of a cancelled mission.
-    pub fn cancel_mission(&self, id: &str, actor: &str) -> Result<Mission> {
+    pub fn cancel_mission(&self, viewer: &Viewer, id: &str, actor: &str) -> Result<Mission> {
+        self.open_mission(viewer, id)?;
         let m = self.set_mission_state(id, MissionState::Cancelled, None, actor)?;
         self.interrupt(id);
         Ok(m)
@@ -237,9 +307,7 @@ impl Atlas {
     }
 
     fn log_mission(&self, m: &Mission, actor: &str, operation: &str, message: String) {
-        let mut a = Activity::new(Stream::Research, actor, operation, message, self.now());
-        a.project_id = Some(m.id.clone());
-        self.log(vec![a]);
+        self.log_derived(&m.id, actor, operation, message, &m.read_from);
     }
 
     pub(crate) async fn run_due_missions(&self) {
@@ -322,6 +390,7 @@ impl Atlas {
         }
         let mut a = Activity::new(Stream::Agent, &format!("agent:{role}"), key, title.to_owned(), self.now());
         a.project_id = Some(m.id.clone());
+        a.derived_from = m.read_from.clone();
         a.duration_ms = Some(started.elapsed().as_millis() as u64);
         let output = match result {
             Ok(Outcome::Done(v)) => {
@@ -383,15 +452,9 @@ impl Atlas {
                 m.updated_at = now;
             })
             .map_err(|_| Halt::Stopped)?;
-        let viewer = Viewer { source_ids: (!m.source_ids.is_empty()).then(|| m.source_ids.clone()), ..Viewer::OPERATOR };
-        // The operator chose the series, so its source is always included.
-        let viewer = match (&m.series_id, viewer.source_ids.clone()) {
-            (Some(s), Some(mut ids)) => {
-                ids.push(self.0.db.series(s)?.source_id);
-                Viewer { source_ids: Some(ids), ..viewer }
-            }
-            _ => viewer,
-        };
+        // Looked up again every time: an account may have lost rights, a key may have ended.
+        let (owner, viewer) = self.mission_rights(&m)?;
+        let m = self.remember_sources(&m, &self.sources_in_reach(&m, &viewer)?)?;
 
         let plan = async { Ok(Outcome::Done(self.plan(&m, last))) };
         self.step(&m, "plan", "orchestrator", "Planned the cycle", plan).await?;
@@ -428,14 +491,21 @@ impl Atlas {
             .await?;
         let notable = is_notable(&parts) || m.cycle == 1 || last;
         let model = self
-            .step(&m, "model", "analysis", "Asked the selected model for an explanation", self.explain(&m, &viewer, notable, token))
+            .step(&m, "model", "analysis", "Asked the selected model for an explanation", self.explain(&m, &owner, &viewer, notable, token))
             .await?;
         let summary = json!({"parts": parts, "checked": checked, "model": model, "notable": notable});
-        self.step(&m, "graph", "graph", "Updated the research board", async { self.draw(&m, &summary) }).await?;
+        self.step(&m, "graph", "graph", "Updated the research board", async { self.draw(&m, &viewer, &summary) }).await?;
         self.step(&m, "report", "report", "Wrote the findings of this cycle", async { self.report(&m, &viewer, &summary, last) }).await?;
 
         let checkpoint = json!({"fingerprint": data["fingerprint"], "latest": data["latest"], "forecast": parts["forecast"]["next"], "events": data["events"], "scene": parts["image"]["scene_b"]});
         self.finish_cycle(&m, checkpoint, last)
+    }
+
+    fn remember_sources(&self, m: &Mission, more: &[String]) -> Result<Mission> {
+        Ok(self.0.db.update_mission(&m.id, |m| {
+            let all: BTreeSet<String> = m.read_from.drain(..).chain(more.iter().cloned()).collect();
+            m.read_from = all.into_iter().collect();
+        })?)
     }
 
     fn is_reported(&self, m: &Mission) -> Result<bool> {
@@ -455,7 +525,9 @@ impl Atlas {
             .update_mission(&m.id, |m| {
                 m.checkpoint = checkpoint;
                 m.updated_at = now;
-                if last {
+                // Somebody may have paused it while the last step was being written.
+                if m.state != MissionState::Running {
+                } else if last {
                     m.state = MissionState::Completed;
                     m.next_run_at = None;
                 } else {
@@ -471,7 +543,7 @@ impl Atlas {
         if missed > 0 {
             self.log_mission(&m, "orchestrator", "missed", format!("{missed} cycle(s) did not run while the application was not running"));
         }
-        if last {
+        if m.state == MissionState::Completed {
             self.log_mission(&m, "orchestrator", "completed", format!("“{}” is completed after {} cycles", m.title, m.cycle));
         }
         Ok(())
@@ -500,7 +572,7 @@ impl Atlas {
     }
 
     fn area_filter(m: &Mission, now: Timestamp) -> Option<RecordFilter> {
-        let kinds = [kinds::EARTHQUAKE, kinds::NATURAL_EVENT, "public_alert"].map(str::to_owned).to_vec();
+        let kinds = AREA_KINDS.map(str::to_owned).to_vec();
         m.area.map(|a| RecordFilter {
             bbox: Some(a),
             kinds,
@@ -548,7 +620,7 @@ impl Atlas {
                 let s = self.0.db.series(s)?;
                 s.lon.zip(s.lat).map(|(x, y)| [x, y])
             }
-            (None, Some(a)) => Some(Geometry::Polygon(vec![vec![[a.west, a.south], [a.east, a.north]]]).center()),
+            (None, Some(a)) => Some(a.center()),
             _ => None,
         };
         let known: Vec<String> =
@@ -679,9 +751,10 @@ impl Atlas {
                 c["latest"].as_f64(),
             ) {
                 let start = at - Duration::seconds(w);
-                let before = v.points.iter().min_by_key(|p| (p.at - start).abs()).filter(|p| (p.at - start).abs() <= Duration::minutes(30));
-                if let Some(b) = before {
-                    check(format!("{value} − {} = {change}", b.value), (value - b.value - change).abs() < 0.51);
+                // Between two measurements the assessment interpolates, and there is nothing to compare.
+                if let Some(b) = v.points.iter().find(|p| p.at == start) {
+                    let rounding = 1e-6 * value.abs().max(b.value.abs()).max(1e-3);
+                    check(format!("{value} − {} = {change}", b.value), (value - b.value - change).abs() <= rounding);
                 }
             }
         }
@@ -703,12 +776,16 @@ impl Atlas {
                 (gained - lost - (b - a) * area).abs() < 0.01 + area * 1e-6,
             );
         }
-        let ok = checks.iter().all(|c| c["ok"] == true);
+        // Where nothing was checked, nothing is verified.
+        let ok = !checks.is_empty() && checks.iter().all(|c| c["ok"] == true);
         Ok(Outcome::Done(json!({"verified": ok, "checks": checks})))
     }
 
-    async fn explain(&self, m: &Mission, viewer: &Viewer, notable: bool, token: &CancellationToken) -> Result<Outcome> {
+    async fn explain(&self, m: &Mission, owner: &Caller, viewer: &Viewer, notable: bool, token: &CancellationToken) -> Result<Outcome> {
         let Some(model) = &m.model else { return Ok(Outcome::Skipped("no model is selected".into())) };
+        if !owner.may(Permission::UseAi) {
+            return Ok(Outcome::Skipped("whoever started the mission may not use models any more".into()));
+        }
         if !notable {
             return Ok(Outcome::Skipped("nothing notable to explain".into()));
         }
@@ -717,6 +794,10 @@ impl Atlas {
             return Ok(Outcome::Skipped("the model budget is used up".into()));
         }
         let (provider, name) = self.resolve_model(Some(model))?;
+        // The provider may have been declared billable since the mission was started.
+        if provider.info().billable {
+            return Ok(Outcome::Skipped(BILLABLE.into()));
+        }
         let subject = match &m.series_id {
             Some(s) => {
                 let s = self.0.db.series(s)?;
@@ -742,19 +823,20 @@ impl Atlas {
         let made = r.steps.iter().filter(|s| s.kind == atlas_ai::StepKind::Model).count() as u32;
         // Gives back what was reserved and not used.
         let _ = self.0.db.update_mission(&m.id, |m| m.used.model_calls -= left.saturating_sub(made).min(m.used.model_calls));
+        self.remember_sources(m, &ai::evidence_sources(&r))?;
         match &r.stop_reason {
             StopReason::Failed(e) => Err(AtlasError::Unavailable(e.to_string())),
             StopReason::Cancelled => Ok(Outcome::Skipped("cancelled".into())),
             _ if r.answer.trim().is_empty() => Err(AtlasError::Unavailable(format!("the model gave no answer ({})", ai::stop_text(&r)))),
             _ => Ok(Outcome::Done(
                 json!({"text": r.answer, "verdict": r.verification.verdict, "supported": r.verification.verdict == Verdict::Supported,
-                "model": model, "tools": r.evidence.iter().map(|e| &e.tool).collect::<Vec<_>>(), "input_tokens": r.usage.input_tokens, "output_tokens": r.usage.output_tokens}),
+                "model": model, "sources": ai::evidence_sources(&r), "tools": r.evidence.iter().map(|e| &e.tool).collect::<Vec<_>>(), "input_tokens": r.usage.input_tokens, "output_tokens": r.usage.output_tokens}),
             )),
         }
     }
 
     /// Cards have fixed ids per cycle, so a repeated step replaces its own cards.
-    fn draw(&self, m: &Mission, s: &Value) -> Result<Outcome> {
+    fn draw(&self, m: &Mission, viewer: &Viewer, s: &Value) -> Result<Outcome> {
         if s["notable"] != true {
             return Ok(Outcome::Skipped("nothing notable to add".into()));
         }
@@ -780,6 +862,7 @@ impl Atlas {
             record_revision: None,
             record: None,
             source_id: None,
+            derived_from: vec![],
             data,
             created_by: format!("agent:{role}"),
             created_at: now,
@@ -883,7 +966,7 @@ impl Atlas {
                 "image",
             );
             for (n, id) in i["records"].as_array().into_iter().flatten().filter_map(Value::as_str).enumerate() {
-                let scene = self.pin_record(&m.board_id, id, [990.0 + 330.0 * n as f64, top], "agent:image")?;
+                let scene = self.pin_record(viewer, &m.board_id, id, [990.0 + 330.0 * n as f64, top], "agent:image")?;
                 edges.push(link(&c, &scene, Relation::CalculatedFrom, EvidenceStatus::Computed, "Counts the pixels of this scene"));
             }
             nodes.push(c);
@@ -905,7 +988,7 @@ impl Atlas {
                     &c,
                     series,
                     Relation::RefersTo,
-                    if supported { EvidenceStatus::Computed } else { EvidenceStatus::Unconfirmed },
+                    EvidenceStatus::Unconfirmed,
                     "Written by a language model from tool results",
                 ));
             }
@@ -924,10 +1007,20 @@ impl Atlas {
                 "web_research",
             ));
         }
+        let list = |v: &Value| v.as_array().into_iter().flatten().filter_map(|s| s.as_str().map(str::to_owned)).collect::<Vec<_>>();
+        let followed = self.followed_sources(viewer, m.series_id.as_deref())?;
+        for n in &mut nodes {
+            n.derived_from = match n.id.rsplit('-').next().unwrap_or_default() {
+                "series" | "change" | "forecast" => followed.clone(),
+                "image" => vec![SENTINEL.to_owned()],
+                "model" => list(&s["model"]["sources"]),
+                _ => vec![],
+            };
+        }
         self.0.db.put_board_items(&nodes, &edges, now)?;
         for (i, e) in parts["geospatial"]["new_events"].as_array().into_iter().flatten().take(5).enumerate() {
             if let Some(id) = e["record_id"].as_str() {
-                self.pin_record(&m.board_id, id, [-330.0 * (i + 1) as f64, top + 190.0], "agent:geospatial")?;
+                self.pin_record(viewer, &m.board_id, id, [-330.0 * (i + 1) as f64, top + 190.0], "agent:geospatial")?;
             }
         }
         Ok(Outcome::Done(json!({"cards": nodes.len(), "connections": edges.len()})))
@@ -937,6 +1030,7 @@ impl Atlas {
         let parts = &s["parts"];
         let verified = s["checked"]["verified"] == true;
         let mut written = 0;
+        let traced = s["model"]["supported"] == true;
         let mut add = |key: &str, title: String, text: String, class: &str, notable: bool, verified: bool, evidence: Vec<String>| {
             written += 1;
             let f = Finding {
@@ -949,6 +1043,7 @@ impl Atlas {
                 class: class.into(),
                 notable,
                 verified,
+                traced: key == "model" && traced,
                 evidence,
             };
             self.0.db.add_finding(&f)
@@ -1014,7 +1109,8 @@ impl Atlas {
                 text.to_owned(),
                 "hypothesis",
                 false,
-                s["model"]["supported"] == true,
+                // Words are never verified; see `traced`.
+                false,
                 series.clone(),
             )?;
         }
@@ -1062,7 +1158,7 @@ impl Atlas {
             n("observation"),
             n("calculation"),
             n("contradiction"),
-            f.iter().filter(|f| f.class == "hypothesis" && !f.verified).count()
+            f.iter().filter(|f| f.class == "hypothesis").count()
         );
         let u = self.0.db.mission(&m.id)?.used;
         let _ = write!(

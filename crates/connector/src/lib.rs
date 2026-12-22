@@ -63,6 +63,8 @@ pub struct Batch {
     pub data_timestamp: Option<Timestamp>,
     /// Items that were skipped because they failed validation, with the reason.
     pub rejected: Vec<String>,
+    /// The response lists everything there is: what it no longer has is over.
+    pub complete: bool,
 }
 
 #[derive(Debug, Clone)]

@@ -22,6 +22,21 @@ fn tag<T: Serialize>(v: &T) -> Result<String> {
     Ok(serde_json::to_value(v)?.as_str().unwrap_or_default().to_owned())
 }
 
+/// Parts of one change; everything is optional.
+#[derive(Default)]
+pub struct BoardChange<'a> {
+    pub board_id: &'a str,
+    pub delete_nodes: &'a [String],
+    pub delete_edges: &'a [String],
+    pub nodes: &'a [BoardNode],
+    pub edges: &'a [BoardEdge],
+}
+
+/// A time as it is written inside a document.
+fn iso(t: Timestamp) -> Result<String> {
+    Ok(serde_json::from_value(serde_json::to_value(t)?)?)
+}
+
 impl Db {
     fn docs<T: DeserializeOwned>(&self, sql: &str, args: &[&dyn ToSql]) -> Result<Vec<T>> {
         let conn = self.read();
@@ -73,6 +88,18 @@ impl Db {
             })
             .optional()?;
         Ok(row)
+    }
+
+    /// Stores how a refresh went. Whether the source is switched on is not its business: somebody
+    /// may have switched it off while the answer was on its way.
+    pub fn note_refresh(&self, h: &HealthRow) -> Result<()> {
+        self.write().execute(
+            "INSERT INTO source_health (source_id, enabled, last_attempt, last_success, data_timestamp, consecutive_failures, last_error, suspended_until)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT (source_id) DO UPDATE SET last_attempt = ?3, last_success = ?4, data_timestamp = ?5, consecutive_failures = ?6, last_error = ?7, suspended_until = ?8",
+            params![h.source_id, h.enabled, h.last_attempt.map(ms), h.last_success.map(ms), h.data_timestamp.map(ms), h.consecutive_failures, h.last_error, h.suspended_until.map(ms)],
+        )?;
+        Ok(())
     }
 
     pub fn set_health(&self, h: &HealthRow) -> Result<()> {
@@ -146,19 +173,55 @@ impl Db {
 
     /// Writes nodes and edges together, so a calculation and its input links appear at once.
     pub fn put_board_items(&self, nodes: &[BoardNode], edges: &[BoardEdge], now: Timestamp) -> Result<()> {
+        self.change_board(&BoardChange { nodes, edges, ..Default::default() }, now)
+    }
+
+    /// Applies one change of a board completely or not at all.
+    pub fn change_board(&self, change: &BoardChange, now: Timestamp) -> Result<()> {
+        let BoardChange { board_id, delete_nodes, delete_edges, nodes, edges } = change;
         let mut conn = self.write();
         let tx = conn.transaction()?;
-        for n in nodes {
-            tx.prepare_cached("INSERT INTO board_nodes (id, board_id, source_id, payload) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (id) DO UPDATE SET source_id = ?3, payload = ?4")?
+        let keep = "INSERT OR REPLACE INTO board_removed (id, board_id, is_node, at, payload)";
+        for id in *delete_edges {
+            let copy = format!("{keep} SELECT id, board_id, 0, ?3, payload FROM board_edges WHERE board_id = ?1 AND id = ?2");
+            tx.execute(&copy, params![board_id, id, ms(now)])?;
+            tx.execute("DELETE FROM board_edges WHERE board_id = ? AND id = ?", params![board_id, id])?;
+        }
+        for id in *delete_nodes {
+            // The connections of a card disappear together with it.
+            let edges =
+                format!("{keep} SELECT id, board_id, 0, ?3, payload FROM board_edges WHERE board_id = ?1 AND ?2 IN (from_node, to_node)");
+            tx.execute(&edges, params![board_id, id, ms(now)])?;
+            let copy = format!("{keep} SELECT id, board_id, 1, ?3, payload FROM board_nodes WHERE board_id = ?1 AND id = ?2");
+            tx.execute(&copy, params![board_id, id, ms(now)])?;
+            tx.execute("DELETE FROM board_nodes WHERE board_id = ? AND id = ?", params![board_id, id])?;
+        }
+        for n in *nodes {
+            // An id that another board uses is not taken over from there.
+            let written = tx
+                .prepare_cached("INSERT INTO board_nodes (id, board_id, source_id, payload) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (id) DO UPDATE SET source_id = ?3, payload = ?4 WHERE board_id = ?2")?
                 .execute(params![n.id, n.board_id, n.source_id, serde_json::to_string(n)?])
                 .map_err(|e| missing(e, "board"))?;
+            if written == 0 {
+                return Err(StorageError::Conflict("this card belongs to another board".into()));
+            }
         }
-        for e in edges {
-            tx.prepare_cached("INSERT INTO board_edges (id, board_id, from_node, to_node, payload) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (id) DO UPDATE SET from_node = ?3, to_node = ?4, payload = ?5")?
+        for e in *edges {
+            let written = tx
+                .prepare_cached(
+                    "INSERT INTO board_edges (id, board_id, from_node, to_node, payload)
+                     SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT count(*) FROM board_nodes WHERE board_id = ?2 AND id IN (?3, ?4)) = 2
+                     ON CONFLICT (id) DO UPDATE SET from_node = ?3, to_node = ?4, payload = ?5 WHERE board_id = ?2",
+                )?
                 .execute(params![e.id, e.board_id, e.from, e.to, serde_json::to_string(e)?])
                 .map_err(|e| missing(e, "a linked card"))?;
+            if written == 0 {
+                return Err(StorageError::NotFound("a linked card".into()));
+            }
         }
-        for id in nodes.iter().map(|n| &n.board_id).chain(edges.iter().map(|e| &e.board_id)).collect::<std::collections::BTreeSet<_>>() {
+        let named = (!board_id.is_empty()).then_some(*board_id);
+        let touched = nodes.iter().map(|n| n.board_id.as_str()).chain(edges.iter().map(|e| e.board_id.as_str())).chain(named);
+        for id in touched.collect::<std::collections::BTreeSet<_>>() {
             let payload: String = tx.query_row("SELECT payload FROM boards WHERE id = ?", [id], |r| r.get(0))?;
             let b = Board { updated_at: now, ..serde_json::from_str(&payload)? };
             tx.execute("UPDATE boards SET updated_at = ?, payload = ? WHERE id = ?", params![ms(now), serde_json::to_string(&b)?, id])?;
@@ -167,12 +230,16 @@ impl Db {
         Ok(())
     }
 
-    pub fn delete_node(&self, board_id: &str, id: &str) -> Result<()> {
-        self.exec("card", "DELETE FROM board_nodes WHERE board_id = ? AND id = ?", &[&board_id, &id])
+    /// What was taken away from a board and can still be brought back.
+    pub fn removed_from_board(&self, board_id: &str) -> Result<(Vec<BoardNode>, Vec<BoardEdge>)> {
+        Ok((
+            self.docs("SELECT payload FROM board_removed WHERE board_id = ? AND is_node = 1", &[&board_id])?,
+            self.docs("SELECT payload FROM board_removed WHERE board_id = ? AND is_node = 0", &[&board_id])?,
+        ))
     }
 
-    pub fn delete_edge(&self, board_id: &str, id: &str) -> Result<()> {
-        self.exec("connection", "DELETE FROM board_edges WHERE board_id = ? AND id = ?", &[&board_id, &id])
+    pub fn forget_removed_cards(&self, before: Timestamp) -> Result<usize> {
+        Ok(self.write().execute("DELETE FROM board_removed WHERE at < ?", [ms(before)])?)
     }
 
     // --- missions
@@ -264,8 +331,20 @@ impl Db {
         Ok(())
     }
 
-    pub fn update_api_key(&self, k: &ApiKey) -> Result<()> {
-        self.exec("API key", "UPDATE api_keys SET payload = ? WHERE id = ?", &[&serde_json::to_string(k)?, &k.id])
+    /// Notes the time of use and nothing else, so it can never undo a revocation made meanwhile.
+    pub fn touch_api_key(&self, id: &str, now: Timestamp) -> Result<()> {
+        self.write()
+            .execute("UPDATE api_keys SET payload = json_set(payload, '$.last_used_at', ?) WHERE id = ?", params![iso(now)?, id])?;
+        Ok(())
+    }
+
+    /// Ends a key for good. Returns whether it was still valid.
+    pub fn revoke_api_key(&self, id: &str, now: Timestamp) -> Result<bool> {
+        let n = self.write().execute(
+            "UPDATE api_keys SET payload = json_set(payload, '$.revoked_at', ?) WHERE id = ? AND payload ->> '$.revoked_at' IS NULL",
+            params![iso(now)?, id],
+        )?;
+        Ok(n > 0)
     }
 
     pub fn log_api_access(&self, a: &ApiAccess) -> Result<()> {

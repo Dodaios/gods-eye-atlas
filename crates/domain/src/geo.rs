@@ -152,6 +152,12 @@ impl BBox {
         if self.crosses_antimeridian() { vec![BBox { east: 180.0, ..*self }, BBox { west: -180.0, ..*self }] } else { vec![*self] }
     }
 
+    /// The middle, also of a window across the antimeridian.
+    pub fn center(&self) -> [f64; 2] {
+        let east = if self.crosses_antimeridian() { self.east + 360.0 } else { self.east };
+        [normalize_longitude((self.west + east) / 2.0), (self.south + self.north) / 2.0]
+    }
+
     pub fn contains(&self, [lon, lat]: [f64; 2]) -> bool {
         self.split().iter().any(|b| lon >= b.west && lon <= b.east && lat >= b.south && lat <= b.north)
     }
@@ -184,6 +190,7 @@ mod tests {
         let b = BBox::parse("170,-20,-170,0").unwrap();
         assert!(b.crosses_antimeridian());
         assert_eq!(b.split().len(), 2);
+        assert_eq!((b.center(), BBox::parse("170,0,-160,0").unwrap().center()), ([180.0, -10.0], [-175.0, 0.0]));
         assert!(b.contains([179.0, -10.0]) && b.contains([-179.0, -10.0]) && !b.contains([0.0, -10.0]));
     }
 

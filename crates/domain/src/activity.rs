@@ -34,6 +34,9 @@ pub struct Activity {
     pub outcome: Outcome,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_id: Option<String>,
+    /// Sources whose contents the message repeats. Only who may see all of them may read it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub derived_from: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub record_id: Option<String>,
     /// Kind of the affected record, for filtering.
@@ -64,6 +67,7 @@ impl Activity {
             message: message.into(),
             outcome: Outcome::Ok,
             source_id: None,
+            derived_from: vec![],
             record_id: None,
             kind: None,
             position: None,

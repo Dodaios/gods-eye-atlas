@@ -1,9 +1,10 @@
 use crate::{Atlas, AtlasError, Result, Viewer, checked_text, new_id};
 use atlas_domain::*;
+use atlas_storage::BoardChange;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 const MAX_ITEMS_PER_CHANGE: usize = 500;
@@ -27,6 +28,9 @@ pub struct NodeView {
     /// The provider changed the record after it was pinned.
     pub outdated: bool,
     pub withdrawn: bool,
+    /// The card repeats something the reader may not see, so only its place on the board is told.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_shared: bool,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -140,10 +144,45 @@ impl Atlas {
         Ok(())
     }
 
-    pub(crate) fn log_research(&self, project: &str, actor: &str, operation: &str, message: String) {
+    fn log_research(&self, project: &str, actor: &str, operation: &str, message: String) {
+        self.log_derived(project, actor, operation, message, &[]);
+    }
+
+    /// For messages that repeat something from these sources.
+    pub(crate) fn log_derived(&self, project: &str, actor: &str, operation: &str, message: String, sources: &[String]) {
         let mut a = Activity::new(Stream::Research, actor, operation, message, self.now());
         a.project_id = Some(project.to_owned());
+        a.derived_from = sources.to_vec();
         self.log(vec![a]);
+    }
+
+    /// The card as `viewer` may see it, or `None` if it repeats something they may not.
+    fn card_for(&self, viewer: &Viewer, node: &BoardNode) -> Option<BoardNode> {
+        // The operator keeps what was pinned, even after its source was removed.
+        if *viewer == Viewer::OPERATOR {
+            return Some(node.clone());
+        }
+        let mut node = node.clone();
+        if let Some(r) = node.record.take() {
+            let d = self.check(viewer, &r.source_id).ok()?;
+            node.record = Some(viewer.project(&d.policy, r).ok()?);
+        } else if node.source_id.as_ref().is_some_and(|s| !self.may_see(viewer, s)) {
+            return None;
+        }
+        if node.node_type == NodeType::Calculation
+            && let Ok(c) = serde_json::from_value::<Comparison>(node.data.clone())
+            && ![&c.left, &c.right].iter().all(|o| self.may_see_field(viewer, &o.source_id, &c.field))
+        {
+            return None;
+        }
+        node.derived_from.iter().all(|s| self.may_see_field(viewer, s, "value")).then_some(node)
+    }
+
+    /// Refuses a calculation with numbers the viewer could not read directly.
+    fn check_operand(&self, viewer: &Viewer, id: &str, field: &str) -> Result<()> {
+        let r = self.record(viewer, id)?;
+        let visible = if field == "value" { r.record.value.is_some() } else { r.record.attributes.contains_key(field) };
+        if visible { Ok(()) } else { Err(AtlasError::Invalid(format!("“{}” has no field {field}", r.record.title))) }
     }
 
     pub fn board(&self, viewer: &Viewer, id: &str) -> Result<BoardView> {
@@ -152,44 +191,48 @@ impl Atlas {
         }
         let c = self.0.db.board(id)?;
         let mut nodes = Vec::new();
-        for mut node in c.nodes {
+        let mut hidden = BTreeSet::new();
+        for original in c.nodes {
             let (mut latest_revision, mut withdrawn) = (None, false);
-            if let Some(rid) = &node.record_id {
+            if let Some(rid) = &original.record_id {
                 // A pinned revision outlives the retention period of its source.
                 if let Ok(hit) = self.0.db.record(rid) {
                     latest_revision = Some(hit.revision);
                     withdrawn = hit.record.status == RecordStatus::Withdrawn;
                 }
             }
-            if let Some(source) = node.source_id.clone()
-                && let Some(r) = node.record.take()
-            {
-                // The card stays, its contents follow the policy of the source.
-                node.record = self.check(viewer, &source).ok().and_then(|d| d.policy.project(viewer.audience, r).ok());
-                if node.record.is_none() {
-                    node.title = "Content not shared".into();
-                    node.body.clear();
-                }
-            }
+            // The card stays, its contents follow the policy of every source behind it.
+            let node = self.card_for(viewer, &original).unwrap_or_else(|| {
+                hidden.insert(original.id.clone());
+                BoardNode { title: NOT_SHARED.into(), body: String::new(), record: None, data: Value::Null, ..original }
+            });
             let outdated = matches!((latest_revision, node.record_revision), (Some(l), Some(p)) if l > p);
-            nodes.push(NodeView { node, latest_revision, outdated, withdrawn });
+            let not_shared = hidden.contains(&node.id);
+            nodes.push(NodeView { node, latest_revision, outdated, withdrawn, not_shared });
         }
-        Ok(BoardView { board: c.board, nodes, edges: c.edges })
+        let mut edges = c.edges;
+        for e in edges.iter_mut().filter(|e| hidden.contains(&e.from) || hidden.contains(&e.to)) {
+            // The reason of a connection often repeats numbers from both ends.
+            (e.justification, e.source, e.uncertainty) = (NOT_SHARED.into(), None, None);
+        }
+        Ok(BoardView { board: c.board, nodes, edges })
     }
 
     /// Applies changes from the interface. Whatever a card says about its origin is decided here:
     /// record contents come from the database and calculations are repeated.
-    pub fn change_board(&self, id: &str, patch: BoardPatch, actor: &str) -> Result<()> {
+    pub fn change_board(&self, viewer: &Viewer, id: &str, patch: BoardPatch, actor: &str) -> Result<()> {
         if patch.nodes.len() + patch.edges.len() + patch.delete_nodes.len() + patch.delete_edges.len() > MAX_ITEMS_PER_CHANGE {
             return Err(AtlasError::Invalid(format!("more than {MAX_ITEMS_PER_CHANGE} changes at once")));
         }
         let now = self.now();
         let existing = self.0.db.board(id)?;
-        let old_nodes: BTreeMap<_, _> = existing.nodes.into_iter().map(|n| (n.id.clone(), n)).collect();
-        let old_edges: BTreeMap<_, _> = existing.edges.into_iter().map(|e| (e.id.clone(), e)).collect();
+        // What was removed counts as known, so that undoing a removal brings back the original.
+        let (removed_nodes, removed_edges) = self.0.db.removed_from_board(id)?;
+        let old_nodes: BTreeMap<_, _> = removed_nodes.into_iter().chain(existing.nodes).map(|n| (n.id.clone(), n)).collect();
+        let old_edges: BTreeMap<_, _> = removed_edges.into_iter().chain(existing.edges).map(|e| (e.id.clone(), e)).collect();
         let mut nodes = Vec::new();
         for n in patch.nodes {
-            nodes.push(self.accept_node(id, n, &old_nodes, actor, now)?);
+            nodes.push(self.accept_node(viewer, id, n, &old_nodes, actor, now)?);
         }
         let parents: BTreeMap<&str, Option<&str>> =
             old_nodes.values().chain(&nodes).map(|n| (n.id.as_str(), n.parent_id.as_deref())).collect();
@@ -223,16 +266,14 @@ impl Atlas {
                 ..e
             });
         }
-        for e in &patch.delete_edges {
-            // Its card may have taken it along already.
-            if old_edges.contains_key(e) {
-                self.0.db.delete_edge(id, e)?;
-            }
-        }
-        for n in patch.delete_nodes.iter().filter(|n| old_nodes.contains_key(*n)) {
-            self.0.db.delete_node(id, n)?;
-        }
-        Ok(self.0.db.put_board_items(&nodes, &edges, now)?)
+        let change = BoardChange {
+            board_id: id,
+            delete_nodes: &patch.delete_nodes,
+            delete_edges: &patch.delete_edges,
+            nodes: &nodes,
+            edges: &edges,
+        };
+        Ok(self.0.db.change_board(&change, now)?)
     }
 
     fn edge_is_computed(&self, e: &BoardEdge, new: &[BoardNode], old: &BTreeMap<String, BoardNode>) -> bool {
@@ -248,7 +289,15 @@ impl Atlas {
         }
     }
 
-    fn accept_node(&self, board: &str, n: BoardNode, old: &BTreeMap<String, BoardNode>, actor: &str, now: Timestamp) -> Result<BoardNode> {
+    fn accept_node(
+        &self,
+        viewer: &Viewer,
+        board: &str,
+        n: BoardNode,
+        old: &BTreeMap<String, BoardNode>,
+        actor: &str,
+        now: Timestamp,
+    ) -> Result<BoardNode> {
         if !(n.x.is_finite() && n.y.is_finite()) {
             return Err(AtlasError::Invalid("the position is not a number".into()));
         }
@@ -256,10 +305,15 @@ impl Atlas {
         let body: String = n.body.chars().take(20_000).collect();
         if let Some(o) = old.get(&n.id) {
             // Only what a person may edit is taken over.
-            let own = o.record_id.is_none() && o.node_type != NodeType::Calculation && o.node_type != NodeType::DataSource;
+            let shown = self.card_for(viewer, o).is_some();
+            // The words of an agent stay its own.
+            let agent = o.created_by.starts_with("agent:") && o.record_id.is_none();
+            let calculated = o.node_type == NodeType::Calculation;
+            let own = shown && !agent && o.record_id.is_none() && !calculated && o.node_type != NodeType::DataSource;
             return Ok(BoardNode {
                 title: if own { title } else { o.title.clone() },
-                body,
+                // Who cannot see a remark sends it back empty.
+                body: if shown && !agent && o.node_type != NodeType::DataSource { body } else { o.body.clone() },
                 x: n.x,
                 y: n.y,
                 width: n.width,
@@ -280,9 +334,11 @@ impl Atlas {
             updated_at: now,
             created_by: actor.to_owned(),
             record: None,
+            derived_from: vec![],
             ..n
         };
         if let Some(rid) = node.record_id.clone() {
+            self.record(viewer, &rid)?;
             let (record, revision) = self.revision_of(&rid, node.record_revision)?;
             node.node_type = node_type_of(&record.kind);
             node.class = if matches!(node.node_type, NodeType::Measurement | NodeType::PublicEvent) {
@@ -297,15 +353,19 @@ impl Atlas {
         } else if node.node_type == NodeType::Calculation {
             let given: Comparison = serde_json::from_value(node.data.clone())
                 .map_err(|_| AtlasError::Invalid("this is not a calculation the application can repeat".into()))?;
+            for o in [&given.left, &given.right] {
+                self.check_operand(viewer, &o.record_id, &given.field)?;
+            }
             let again = self.calculate(
                 (&given.left.record_id, Some(given.left.revision)),
                 (&given.right.record_id, Some(given.right.revision)),
                 &given.field,
             )?;
+            node.derived_from = sources_of(&again);
             node.data = serde_json::to_value(again).map_err(|e| AtlasError::Internal(e.to_string()))?;
             node.class = EvidenceClass::Calculation;
         } else if node.node_type == NodeType::DataSource {
-            let d = self.descriptor(node.source_id.as_deref().unwrap_or_default())?;
+            let d = self.check(viewer, node.source_id.as_deref().unwrap_or_default())?;
             node.title = d.name;
             node.class = EvidenceClass::OriginalEvidence;
         } else if !plain(node.node_type) || !(human(node.class) || node.class == EvidenceClass::ModelExplanation) {
@@ -328,7 +388,9 @@ impl Atlas {
     }
 
     /// Pins a record as it is now, together with the source it comes from.
-    pub fn pin_record(&self, board: &str, record_id: &str, at: [f64; 2], actor: &str) -> Result<BoardNode> {
+    pub fn pin_record(&self, viewer: &Viewer, board: &str, record_id: &str, at: [f64; 2], actor: &str) -> Result<BoardNode> {
+        // Pinning copies the record, so the right to read it is needed as well.
+        self.record(viewer, record_id)?;
         let content = self.0.db.board(board)?;
         let (record, revision) = self.revision_of(record_id, None)?;
         if let Some(n) = content.nodes.iter().find(|n| n.record_id.as_deref() == Some(record_id) && n.record_revision == Some(revision)) {
@@ -351,6 +413,7 @@ impl Atlas {
             record_revision: None,
             record: None,
             source_id: None,
+            derived_from: vec![],
             data: Value::Null,
             created_by: actor.to_owned(),
             created_at: now,
@@ -361,7 +424,7 @@ impl Atlas {
             record_revision: Some(revision),
             ..blank(node_type_of(&record.kind), &record.title, at)
         };
-        let card = self.accept_node(board, card, &BTreeMap::new(), actor, now)?;
+        let card = self.accept_node(viewer, board, card, &BTreeMap::new(), actor, now)?;
         let source = content.nodes.iter().find(|n| n.node_type == NodeType::DataSource && n.source_id == card.source_id).cloned();
         let mut nodes = vec![card.clone()];
         let source = match source {
@@ -406,7 +469,13 @@ impl Atlas {
             edges.push(e);
         }
         self.0.db.put_board_items(&nodes, &edges, now)?;
-        self.log_research(board, actor, "pin", format!("Pinned “{}” (revision {revision})", card.title));
+        self.log_derived(
+            board,
+            actor,
+            "pin",
+            format!("Pinned “{}” (revision {revision})", card.title),
+            std::slice::from_ref(&record.source_id),
+        );
         Ok(card)
     }
 
@@ -455,17 +524,13 @@ impl Atlas {
 
     pub fn compare_records(&self, viewer: &Viewer, left: &str, right: &str, field: &str) -> Result<Comparison> {
         for id in [left, right] {
-            let r = self.record(viewer, id)?;
-            let visible = if field == "value" { r.record.value.is_some() } else { r.record.attributes.contains_key(field) };
-            if !visible {
-                return Err(AtlasError::Invalid(format!("“{}” has no field {field}", r.record.title)));
-            }
+            self.check_operand(viewer, id, field)?;
         }
         self.calculate((left, None), (right, None), field)
     }
 
     /// Adds a calculation card that is linked to both of its inputs.
-    pub fn compare_cards(&self, board: &str, left: &str, right: &str, field: &str, actor: &str) -> Result<BoardNode> {
+    pub fn compare_cards(&self, viewer: &Viewer, board: &str, left: &str, right: &str, field: &str, actor: &str) -> Result<BoardNode> {
         let content = self.0.db.board(board)?;
         let card = |id: &str| {
             let n = content.nodes.iter().find(|n| n.id == id).ok_or_else(|| AtlasError::NotFound("card".into()))?;
@@ -473,6 +538,9 @@ impl Atlas {
             Ok::<_, AtlasError>((n, r, n.record_revision))
         };
         let (l, r) = (card(left)?, card(right)?);
+        for id in [l.1, r.1] {
+            self.check_operand(viewer, id, field)?;
+        }
         let c = self.calculate((l.1, l.2), (r.1, r.2), field)?;
         let now = self.now();
         let label = field.trim_end_matches("_km").replace('_', " ");
@@ -497,6 +565,7 @@ impl Atlas {
             record_revision: None,
             record: None,
             source_id: None,
+            derived_from: sources_of(&c),
             data: serde_json::to_value(&c).map_err(|e| AtlasError::Internal(e.to_string()))?,
             created_by: "tool:compare".into(),
             created_at: now,
@@ -517,34 +586,15 @@ impl Atlas {
             e
         };
         self.0.db.put_board_items(std::slice::from_ref(&node), &[input(l.0, "First"), input(r.0, "Second")], now)?;
-        self.log_research(board, actor, "compare", format!("{} · {}", node.title, c.formula));
+        self.log_derived(board, actor, "compare", format!("{} · {}", node.title, c.formula), &node.derived_from);
         Ok(node)
     }
 
-    pub fn export_board(&self, id: &str, format: ExportFormat) -> Result<String> {
-        let mut v = self.board(&Viewer::OPERATOR, id)?;
-        for n in &mut v.nodes {
-            // Exports leave the installation, so each source has to agree.
-            if let (Some(source), Some(r)) = (n.node.source_id.clone(), n.node.record.take()) {
-                n.node.record = self.descriptor(&source).ok().and_then(|d| d.policy.project(Audience::Export, r).ok());
-                if n.node.record.is_none() {
-                    n.node.title = "Content not exported (source policy)".into();
-                    n.node.body.clear();
-                }
-            }
-        }
-        // A calculation repeats values of its inputs and is only exported with both of them.
-        let exported: Vec<_> = v.nodes.iter().filter(|n| n.node.record.is_some()).filter_map(|n| n.node.record_id.clone()).collect();
-        for n in &mut v.nodes {
-            if n.node.node_type == NodeType::Calculation
-                && let Ok(c) = serde_json::from_value::<Comparison>(n.node.data.clone())
-                && !(exported.contains(&c.left.record_id) && exported.contains(&c.right.record_id))
-            {
-                n.node.title = "Calculation not exported (source policy)".into();
-                n.node.data = Value::Null;
-            }
-        }
-        let used = self.attribution(v.nodes.iter().filter(|n| n.node.record.is_some()).filter_map(|n| n.node.source_id.clone()));
+    pub fn export_board(&self, viewer: &Viewer, id: &str, format: ExportFormat) -> Result<String> {
+        // Exports leave the installation, so each source has to agree.
+        let v = self.board(&viewer.passing_to(Audience::Export), id)?;
+        let used = v.nodes.iter().filter(|n| !n.not_shared).flat_map(|n| n.node.source_id.iter().chain(&n.node.derived_from));
+        let used = self.attribution(used.cloned());
         let pretty = |v: &Value| serde_json::to_string_pretty(v).map_err(|e| AtlasError::Internal(e.to_string()));
         match format {
             ExportFormat::Json => pretty(&json!({"format": "atlas-board/1", "exported_at": self.now(), "board": v, "attribution": used})),
@@ -561,6 +611,13 @@ impl Atlas {
             ExportFormat::Markdown => Ok(markdown(&v, &used, self.now())),
         }
     }
+}
+
+const NOT_SHARED: &str = "Content not shared";
+
+fn sources_of(c: &Comparison) -> Vec<String> {
+    let both: BTreeSet<_> = [&c.left, &c.right].map(|o| o.source_id.clone()).into();
+    both.into_iter().collect()
 }
 
 /// Classes a person may give to their own cards.

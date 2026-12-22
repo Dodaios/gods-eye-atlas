@@ -45,7 +45,7 @@ export const newId = (kind: string) => `${kind}-${crypto.randomUUID()}`;
 
 /** What is stored of a card, without what the server adds when it is read. */
 export function stored(n: NodeView): BoardNode {
-  const { latest_revision: _, outdated: __, withdrawn: ___, ...node } = n;
+  const { latest_revision: _, outdated: __, withdrawn: ___, not_shared: ____, ...node } = n;
   return node;
 }
 

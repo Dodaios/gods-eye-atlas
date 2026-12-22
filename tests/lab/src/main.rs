@@ -163,7 +163,7 @@ async fn main() -> anyhow::Result<()> {
         let atlas = atlas.clone();
         async move { atlas.run(std::future::pending()).await }
     });
-    let router = Server::new(atlas.clone(), mode, Some(args.web_dir)).router(http_routes(atlas));
+    let router = Server::new(atlas.clone(), mode, Some(args.web_dir)).service(http_routes(atlas));
     println!("atlas http://{} providers {base}", addr);
     axum::serve(listener, router).await?;
     Ok(())

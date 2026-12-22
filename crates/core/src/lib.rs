@@ -158,7 +158,8 @@ struct Inner {
     tools: tools::Registry,
     /// Cancels the model or download a mission is waiting for.
     running: Mutex<BTreeMap<String, atlas_ai::CancellationToken>>,
-    answers: Mutex<std::collections::VecDeque<Answer>>,
+    /// The latest answers of models, each with the name of who asked.
+    answers: Mutex<std::collections::VecDeque<(String, Answer)>>,
     /// Held while this process looks after the installation; see [`Atlas::is_keeper`].
     lock: OnceLock<std::fs::File>,
     last_maintenance: Mutex<Option<Timestamp>>,
@@ -254,6 +255,16 @@ impl Atlas {
         let text = if offline { "Network use switched off" } else { "Network use switched on" };
         self.log_system(actor, "network", text);
         Ok(())
+    }
+
+    /// Takes over what was decided in another program on the same installation: whether the network
+    /// may be used, and which integrations are approved.
+    pub fn catch_up(&self) -> Result<()> {
+        let offline = self.0.force_offline || self.0.db.setting::<bool>("offline")?.unwrap_or(false);
+        if offline != self.0.network.is_offline() {
+            self.0.network.set_offline(offline);
+        }
+        self.sync_integrations()
     }
 
     /// Runs `f` where blocking database work is welcome.

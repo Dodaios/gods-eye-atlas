@@ -38,9 +38,27 @@ pub struct Manifest {
     /// Stores only totals per group. Individual entries are discarded before anything is saved.
     #[serde(default)]
     pub aggregate: Option<Aggregate>,
+    /// The document always lists everything there is. An entry that a newer one no longer has is
+    /// taken off the map; its history stays. Totals per group always work like this.
+    #[serde(default)]
+    pub complete: bool,
+    /// How numbers in texts are written. Without it, a number that could be read both ways, such as
+    /// `1,234`, is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decimal: Option<Decimal>,
     /// Marks demonstration data. It is labelled SIMULATED everywhere and never published.
     #[serde(default)]
     pub simulated: bool,
+}
+
+/// The mark before the decimals; the other one separates thousands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Decimal {
+    /// `1,234.5`
+    Point,
+    /// `1.234,5`
+    Comma,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

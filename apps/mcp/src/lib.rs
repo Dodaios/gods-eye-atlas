@@ -60,7 +60,8 @@ impl AtlasMcp {
                 let caller = caller.ok_or_else(|| ErrorData::invalid_request("the request has no identified caller", None))?;
                 let v = caller.viewer();
                 let boards = v.boards && matches!(caller, Caller::Key(_));
-                Ok((format!("mcp:{}", caller.name()), Viewer { audience: Audience::ExternalAi, boards, ..v }))
+                // Whatever connects here may pass everything on to a third party.
+                Ok((format!("mcp:{}", caller.name()), Viewer { boards, missions: false, ..v.passing_to(Audience::ExternalAi) }))
             }
         }
     }
@@ -96,7 +97,7 @@ impl ServerHandler for AtlasMcp {
         let args = r.arguments.map_or(Value::Null, Value::Object);
         let name = r.name.into_owned();
         let result = self.atlas.blocking(move |a| {
-            a.sync_integrations()?;
+            a.catch_up()?;
             a.call_tool_as(&actor, &viewer, &name, args)
         });
         Ok(match result.await {

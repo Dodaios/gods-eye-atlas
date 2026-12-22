@@ -9,7 +9,7 @@ mod records;
 mod schema;
 mod series;
 
-pub use docs::HealthRow;
+pub use docs::{BoardChange, HealthRow};
 pub use records::{Bin, Change, ChangeKind, IngestReport, Page, RecordHit, RecordQuery};
 #[doc(hidden)]
 pub use schema::MIGRATIONS;
@@ -138,9 +138,25 @@ impl Db {
     }
 }
 
-/// Checks a backup and puts it in place of `target`. The application must not be running. The
-/// previous database, if there is one, is kept next to it; its new name is returned.
-pub fn restore(backup: &Path, target: &Path) -> Result<Option<PathBuf>> {
+/// What a restored backup looks like after [`restore`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Restored {
+    /// The database that was there before, under its new name.
+    pub kept: Option<PathBuf>,
+    pub keys_ended: usize,
+    pub missions_paused: usize,
+    /// The replaced database belonged to the same installation, so everything that was taken back
+    /// since the backup stays taken back: accounts, passwords, approvals and consents.
+    pub same_installation: bool,
+}
+
+/// Checks a backup and puts it in place of `target`. The application must not be running. A
+/// previous database is kept next to it.
+///
+/// A backup knows nothing of what was ended after it was made. Therefore all sessions end, keys
+/// stay valid only if the replaced database confirms them, and missions wait for somebody to
+/// resume them.
+pub fn restore(backup: &Path, target: &Path) -> Result<Restored> {
     let check = Connection::open_with_flags(backup, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let verdict: String = check.query_row("PRAGMA integrity_check", [], |r| r.get(0)).map_err(|e| StorageError::Damaged(e.to_string()))?;
     if verdict != "ok" {
@@ -156,19 +172,74 @@ pub fn restore(backup: &Path, target: &Path) -> Result<Option<PathBuf>> {
     drop(check);
     let companion = |suffix: &str| PathBuf::from(format!("{}{suffix}", target.display()));
     let staged = companion(".restoring");
+    let _ = std::fs::remove_file(&staged);
     private_file(&staged)?;
     std::io::copy(&mut std::fs::File::open(backup)?, &mut std::fs::File::create(&staged)?)?;
-    let kept = target.exists().then(|| companion(".before-restore"));
-    if let Some(kept) = &kept {
+    let now = Timestamp::from(std::time::SystemTime::now());
+    if target.exists() {
         // Fold the WAL into the main file so that the kept copy is complete.
         Connection::open(target)?.pragma_update(None, "journal_mode", "DELETE")?;
-        std::fs::rename(target, kept)?;
+    }
+    let mut restored = settle(&staged, target.exists().then_some(target), now)?;
+    if target.exists() {
+        let kept = companion(&format!(".before-restore-{}", now.format("%Y%m%d-%H%M%S%3f")));
+        std::fs::rename(target, &kept)?;
+        restored.kept = Some(kept);
     }
     for suffix in ["-wal", "-shm"] {
         let _ = std::fs::remove_file(companion(suffix));
     }
     std::fs::rename(staged, target)?;
-    Ok(kept)
+    Ok(restored)
+}
+
+/// Ends in a restored database what must not come back with it.
+fn settle(staged: &Path, replaced: Option<&Path>, now: Timestamp) -> Result<Restored> {
+    let mut c = Connection::open(staged)?;
+    configure(&c)?;
+    migrate(&mut c)?;
+    match replaced {
+        Some(p) => c.execute("ATTACH ? AS replaced", [p.to_string_lossy()])?,
+        // An empty one, so that the statements below need no second version.
+        None => c.execute("ATTACH ':memory:' AS replaced", [])?,
+    };
+    for table in ["api_keys", "users", "integrations", "missions", "settings"] {
+        c.execute_batch(&format!("CREATE TABLE IF NOT EXISTS replaced.{table} AS SELECT * FROM main.{table} WHERE 0"))?;
+    }
+    let time: String = serde_json::from_value(serde_json::to_value(now)?)?;
+    let tx = c.transaction()?;
+    let same: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM main.settings a JOIN replaced.settings b USING (key, value) WHERE key = 'installation')",
+        [],
+        |r| r.get(0),
+    )?;
+    tx.execute("DELETE FROM main.sessions", [])?;
+    let keys_ended = tx.execute(
+        "UPDATE main.api_keys SET payload = json_set(payload, '$.revoked_at', ?) WHERE payload ->> '$.revoked_at' IS NULL
+         AND id NOT IN (SELECT id FROM replaced.api_keys WHERE payload ->> '$.revoked_at' IS NULL)",
+        [time],
+    )?;
+    if same {
+        tx.execute_batch(
+            "DELETE FROM main.users WHERE id NOT IN (SELECT id FROM replaced.users);
+             UPDATE main.users SET (name, password_hash, payload) = (SELECT name, password_hash, payload FROM replaced.users r WHERE r.id = users.id);
+             UPDATE main.integrations SET payload = json_set(payload, '$.state', 'disabled', '$.approved_hash', NULL)
+              WHERE payload ->> '$.approved_hash' IS NOT NULL AND NOT EXISTS (SELECT 1 FROM replaced.integrations r
+                WHERE r.id = integrations.id AND r.payload ->> '$.approved_hash' = integrations.payload ->> '$.approved_hash');
+             INSERT OR REPLACE INTO main.settings SELECT * FROM replaced.settings;
+             UPDATE main.missions SET (state, next_run_at, payload) = (SELECT state, next_run_at, payload FROM replaced.missions r WHERE r.id = missions.id)
+              WHERE id IN (SELECT id FROM replaced.missions WHERE state IN ('CANCELLED', 'COMPLETED', 'FAILED'));",
+        )?;
+    }
+    let missions_paused = tx.execute(
+        "UPDATE main.missions SET state = 'PAUSED', next_run_at = NULL,
+            payload = json_set(payload, '$.state', 'PAUSED', '$.next_run_at', NULL, '$.state_reason', 'restored from a backup')
+         WHERE state NOT IN ('CANCELLED', 'COMPLETED', 'FAILED', 'PAUSED')",
+        [],
+    )?;
+    tx.commit()?;
+    c.execute("DETACH replaced", [])?;
+    Ok(Restored { kept: None, keys_ended, missions_paused, same_installation: same })
 }
 
 fn configure(c: &Connection) -> Result<()> {

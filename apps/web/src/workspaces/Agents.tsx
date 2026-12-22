@@ -643,6 +643,7 @@ function Mission({ id }: { id: string }) {
               <small>
                 {full(f.at)} · {t("mission.cycle", { n: f.cycle })} · {name("evidence", f.class, readable(f.class))}
                 {f.verified && ` · ${t("mission.checked")}`}
+                {f.traced && ` · ${t("mission.traced")}`}
               </small>
             </li>
           ))}

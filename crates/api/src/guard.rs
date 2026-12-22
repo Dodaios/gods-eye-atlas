@@ -9,26 +9,36 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub const COOKIE: &str = "atlas_session";
 const MINUTE: Duration = Duration::from_secs(60);
+const CATCH_UP: Duration = Duration::from_millis(500);
 const SIGN_INS_PER_MINUTE: u32 = 6;
 
-/// Counts per minute. Lives in memory: a restart forgives.
+/// How many different callers are counted at once; more than that is an attack.
+const MOST_COUNTED: usize = 50_000;
+
+/// Counts per minute. Lives in memory: a restart forgives. Every entry has the same small size,
+/// however long the name it stands for.
 #[derive(Default)]
-pub(crate) struct Limits(Mutex<HashMap<String, (Instant, u32)>>);
+pub(crate) struct Limits(Mutex<HashMap<[u8; 16], (Instant, u32)>>);
 
 impl Limits {
     /// Returns the seconds to wait if `limit` is reached.
     pub fn take(&self, who: &str, limit: u32) -> Result<(), u64> {
         let mut m = self.0.lock().expect("limit lock");
         let now = Instant::now();
-        if m.len() > 10_000 {
+        if m.len() >= MOST_COUNTED {
             m.retain(|_, (start, _)| now - *start < MINUTE);
+            if m.len() >= MOST_COUNTED {
+                return Err(MINUTE.as_secs());
+            }
         }
-        let e = m.entry(who.to_owned()).or_insert((now, 0));
+        let who = Sha256::digest(who)[..16].try_into().expect("a digest has 32 bytes");
+        let e = m.entry(who).or_insert((now, 0));
         if now - e.0 >= MINUTE {
             *e = (now, 0);
         }
@@ -40,11 +50,24 @@ impl Limits {
     }
 }
 
-pub(crate) fn allow_sign_in(server: &Server, name: &str) -> Result<()> {
+/// Slows guessing down for each name and address. Counting per name alone would let anybody lock out
+/// a person whose name they know.
+pub(crate) fn allow_sign_in(server: &Server, name: &str, address: &str) -> Result<()> {
     let wait = |s| AtlasError::Unavailable(format!("too many attempts; try again in {s} seconds"));
-    server.0.limits.take(&format!("name:{}", name.trim().to_lowercase()), SIGN_INS_PER_MINUTE).map_err(wait)?;
-    // Hashing passwords is expensive on purpose, which must not become a way to stall the server.
-    server.0.limits.take("sign-in", SIGN_INS_PER_MINUTE * 10).map_err(wait)
+    server.0.limits.take(&format!("address:{address}"), SIGN_INS_PER_MINUTE * 5).map_err(wait)?;
+    server.0.limits.take(&format!("name:{address}:{}", name.trim().to_lowercase()), SIGN_INS_PER_MINUTE).map_err(wait)
+}
+
+/// Where a request comes from. A proxy in front names the visitor in `X-Forwarded-For`; that is
+/// believed only from this machine or a private network, and only the entry the proxy added itself.
+pub(crate) fn address(h: &HeaderMap, peer: Option<IpAddr>) -> String {
+    let near = peer.is_none_or(|p| match p {
+        IpAddr::V4(p) => p.is_loopback() || p.is_private(),
+        IpAddr::V6(p) => p.is_loopback() || p.is_unique_local() || p.to_ipv4_mapped().is_some_and(|p| p.is_loopback() || p.is_private()),
+    });
+    let named =
+        h.get_all("x-forwarded-for").iter().next_back().and_then(|v| v.to_str().ok()?.rsplit(',').next()?.trim().parse::<IpAddr>().ok());
+    named.filter(|_| near).or(peer).map_or_else(|| "unknown".into(), |a| a.to_string())
 }
 
 /// A caller without any right.
@@ -113,7 +136,8 @@ fn check_origin(server: &Server, r: &Request) -> Result<(), &'static str> {
     }
 }
 
-async fn identify(server: &Server, h: &HeaderMap) -> Result<Option<Caller>> {
+/// Who sends these headers, looked up now. A session or key that ended is nobody.
+pub(crate) async fn identify(server: &Server, h: &HeaderMap) -> Result<Option<Caller>> {
     let bearer = text(h, header::AUTHORIZATION)
         .map(|v| v.split_once(' ').unwrap_or((v, "")))
         .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
@@ -164,6 +188,18 @@ pub(crate) async fn guard(State(server): State<Server>, mut r: Request, next: Ne
     secure(response)
 }
 
+/// Another program on the same installation may have switched off the network or an integration.
+async fn catch_up(server: &Server) -> Result<()> {
+    {
+        let mut last = server.0.caught_up.lock().expect("time lock");
+        if last.is_some_and(|t| t.elapsed() < CATCH_UP) {
+            return Ok(());
+        }
+        *last = Some(Instant::now());
+    }
+    server.0.atlas.blocking(|a| a.catch_up()).await
+}
+
 async fn answer(server: &Server, r: &mut Request, next: Next, request_id: &str) -> Response {
     if let Err(why) = check_origin(server, r) {
         return problem(StatusCode::FORBIDDEN, "Not permitted", why);
@@ -175,6 +211,9 @@ async fn answer(server: &Server, r: &mut Request, next: Next, request_id: &str) 
     let mcp = r.uri().path() == "/mcp";
     if !mcp && !r.uri().path().starts_with("/api/") {
         return next.run(std::mem::take(r)).await;
+    }
+    if let Err(e) = catch_up(server).await {
+        return Problem(e).into_response();
     }
     let caller = match identify(server, r.headers()).await {
         Ok(c) => c,

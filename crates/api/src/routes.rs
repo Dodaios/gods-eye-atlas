@@ -59,18 +59,18 @@ pub(crate) fn api() -> Api {
     a.add(Get, "/boards/{id}", "boards", BoardsRead, "Cards and connections", |c, _: Nothing| c.atlas.board(&c.viewer(), c.id()));
     a.add(Put, "/boards/{id}", "boards", BoardsWrite, "Rename a board", |c, b: BoardText| c.atlas.update_board(c.id(), &b.title, &b.description));
     a.add(Delete, "/boards/{id}", "boards", BoardsWrite, "Delete a board", |c, _: Nothing| c.atlas.delete_board(c.id(), &c.actor()));
-    a.add(Post, "/boards/{id}/changes", "boards", BoardsWrite, "Apply a set of changes together", |c, p: BoardPatch| { c.atlas.change_board(c.id(), p, &c.actor())?; c.atlas.board(&c.viewer(), c.id()) });
+    a.add(Post, "/boards/{id}/changes", "boards", BoardsWrite, "Apply a set of changes together", |c, p: BoardPatch| { c.atlas.change_board(&c.viewer(), c.id(), p, &c.actor())?; c.atlas.board(&c.viewer(), c.id()) });
     a.add(Post, "/boards/{id}/records", "boards", BoardsWrite, "Pin a record", pin);
-    a.add(Post, "/boards/{id}/comparisons", "boards", BoardsWrite, "Add a calculation from two pinned records", |c, p: Pair| c.atlas.compare_cards(c.id(), &p.left, &p.right, &p.field, &c.actor()));
+    a.add(Post, "/boards/{id}/comparisons", "boards", BoardsWrite, "Add a calculation from two pinned records", |c, p: Pair| c.atlas.compare_cards(&c.viewer(), c.id(), &p.left, &p.right, &p.field, &c.actor()));
     a.add(Post, "/boards/{id}/answers", "boards", BoardsWrite, "Pin an answer of a model", |c, p: PinAnswer| c.atlas.pin_answer(c.id(), &p.answer_id, [p.x, p.y], &c.actor()));
     a.raw(Get, "/boards/{id}/export", "boards", Export, "A board as JSON, Markdown or GeoJSON", export_board).produces("application/json");
 
-    a.add(Get, "/missions", "missions", MissionsRead, "Research missions", |c, _: Nothing| c.atlas.missions());
-    a.add(Post, "/missions", "missions", MissionsWrite, "Start a mission", |c, d: MissionDraft| c.atlas.create_mission(d, &c.actor()));
-    a.add(Get, "/missions/{id}", "missions", MissionsRead, "State, steps and findings", |c, _: Nothing| c.atlas.mission(c.id()));
-    a.add(Post, "/missions/{id}/pause", "missions", MissionsWrite, "Pause", |c, _: Nothing| c.atlas.pause_mission(c.id(), &c.actor()));
-    a.add(Post, "/missions/{id}/resume", "missions", MissionsWrite, "Resume", |c, _: Nothing| c.atlas.resume_mission(c.id(), &c.actor()));
-    a.add(Post, "/missions/{id}/cancel", "missions", MissionsWrite, "Cancel for good", |c, _: Nothing| c.atlas.cancel_mission(c.id(), &c.actor()));
+    a.add(Get, "/missions", "missions", MissionsRead, "Research missions", |c, _: Nothing| c.atlas.missions(&c.viewer()));
+    a.add(Post, "/missions", "missions", MissionsWrite, "Start a mission", |c, d: MissionDraft| c.atlas.create_mission(d, &c.caller));
+    a.add(Get, "/missions/{id}", "missions", MissionsRead, "State, steps and findings", |c, _: Nothing| c.atlas.mission(&c.viewer(), c.id()));
+    a.add(Post, "/missions/{id}/pause", "missions", MissionsWrite, "Pause", |c, _: Nothing| c.atlas.pause_mission(&c.viewer(), c.id(), &c.actor()));
+    a.add(Post, "/missions/{id}/resume", "missions", MissionsWrite, "Resume", |c, _: Nothing| c.atlas.resume_mission(&c.viewer(), c.id(), &c.actor()));
+    a.add(Post, "/missions/{id}/cancel", "missions", MissionsWrite, "Cancel for good", |c, _: Nothing| c.atlas.cancel_mission(&c.viewer(), c.id(), &c.actor()));
 
     a.waiting(Get, "/ai", "ai", UseAi, "Model providers and whether they can be used", ai);
     a.add(Put, "/ai", "ai", Administer, "Change providers, default model and what is allowed", |c, s: AiSettings| c.atlas.set_ai_settings(s, &c.actor()));
@@ -163,7 +163,12 @@ async fn sign_in(c: Ctx, s: SignIn) -> Result<Response> {
     let Mode::SelfHosted { public_url } = &c.server.0.mode else {
         return Err(AtlasError::Invalid("local installations have no accounts".into()));
     };
-    guard::allow_sign_in(&c.server, &s.name)?;
+    // Longer ones cannot exist; refused before anything is remembered or calculated.
+    if s.name.chars().count() > 60 || s.password.len() > 1000 {
+        return Err(AtlasError::Forbidden("name or password is wrong".into()));
+    }
+    guard::allow_sign_in(&c.server, &s.name, &c.address)?;
+    let _turn = c.server.0.sign_ins.acquire().await.map_err(|e| AtlasError::Internal(e.to_string()))?;
     let issued = c.atlas.blocking(move |a| a.sign_in(&s.name, &s.password)).await?;
     let cookie = guard::session_cookie(&issued.secret, Some(14), public_url.starts_with("https://"));
     Ok(([(header::SET_COOKIE, cookie), (header::CONTENT_TYPE, "application/json".into())], json!(issued.item).to_string()).into_response())
@@ -310,8 +315,8 @@ async fn export_board(c: Ctx, q: BoardFormat) -> Result<Response> {
         ExportFormat::Geojson => ("board.geojson", "application/geo+json"),
     };
     c.caller.require(Permission::BoardsRead)?;
-    let id = c.id().to_owned();
-    let body = c.atlas.blocking(move |a| a.export_board(&id, q.format)).await?;
+    let (id, viewer) = (c.id().to_owned(), c.viewer());
+    let body = c.atlas.blocking(move |a| a.export_board(&viewer, &id, q.format)).await?;
     Ok(attachment(name, media, body))
 }
 
@@ -352,9 +357,7 @@ struct Pin {
 }
 
 fn pin(c: &Ctx, p: Pin) -> Result<BoardNode> {
-    // Pinning copies the record, so the right to read it is needed as well.
-    c.atlas.record(&c.viewer(), &p.record_id)?;
-    c.atlas.pin_record(c.id(), &p.record_id, [p.x, p.y], &c.actor())
+    c.atlas.pin_record(&c.viewer(), c.id(), &p.record_id, [p.x, p.y], &c.actor())
 }
 
 #[derive(Deserialize, JsonSchema)]

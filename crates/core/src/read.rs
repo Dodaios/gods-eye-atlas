@@ -12,19 +12,69 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Viewer {
     pub audience: Audience,
+    /// Whoever passes the data on to this audience: the person who asks a model, the key that
+    /// exports a file. Nobody can pass on what they may not see themselves.
+    pub on_behalf_of: Vec<Audience>,
     /// `None` means every source the audience may see.
     pub source_ids: Option<Vec<String>>,
     /// Boards hold the operator's own notes, which no source policy covers.
     pub boards: bool,
+    pub missions: bool,
+    /// Whether the journal shows what administrators did.
+    pub administration: bool,
 }
 
 impl Viewer {
-    pub const OPERATOR: Viewer = Viewer { audience: Audience::Operator, source_ids: None, boards: true };
+    pub const OPERATOR: Viewer = Viewer {
+        audience: Audience::Operator,
+        on_behalf_of: Vec::new(),
+        source_ids: None,
+        boards: true,
+        missions: true,
+        administration: true,
+    };
 
     /// Boards are included for people and for models on the operator's own machines.
     pub fn new(audience: Audience) -> Self {
-        Viewer { audience, source_ids: None, boards: matches!(audience, Audience::Operator | Audience::Member | Audience::LocalAi) }
+        let person = matches!(audience, Audience::Operator | Audience::Member);
+        Viewer {
+            audience,
+            on_behalf_of: vec![],
+            source_ids: None,
+            boards: person || audience == Audience::LocalAi,
+            missions: person,
+            administration: audience == Audience::Operator,
+        }
     }
+
+    /// The same rights, passed on: only what both this viewer and `audience` may see is left.
+    pub fn passing_to(&self, audience: Audience) -> Viewer {
+        let mut v = Viewer { audience, administration: false, ..self.clone() };
+        v.on_behalf_of.push(self.audience);
+        v
+    }
+
+    fn audiences(&self) -> impl Iterator<Item = Audience> {
+        self.on_behalf_of.iter().copied().chain([self.audience])
+    }
+
+    pub fn permits(&self, p: &DataPolicy) -> Result<(), Denied> {
+        self.audiences().try_for_each(|a| p.permits(a))
+    }
+
+    pub fn reveals(&self, p: &DataPolicy, field: &str) -> bool {
+        self.audiences().all(|a| p.reveals(a, field))
+    }
+
+    pub(crate) fn project(&self, p: &DataPolicy, r: Record) -> Result<Record, Denied> {
+        self.audiences().try_fold(r, |r, a| p.project(a, r))
+    }
+}
+
+/// `at` minus some hours, unless the calendar ends before that.
+pub(crate) fn hours_before(at: Timestamp, hours: i64) -> Result<Timestamp> {
+    let moved = Duration::try_hours(hours).and_then(|d| at.checked_sub_signed(d));
+    moved.ok_or_else(|| AtlasError::Invalid("the time is out of range".into()))
 }
 
 /// How the past is shown.
@@ -70,6 +120,9 @@ pub struct RecordView {
     pub known_from: Timestamp,
     /// When the provider last confirmed it.
     pub verified_at: Timestamp,
+    /// Invented for trying things out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub simulated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
@@ -174,13 +227,20 @@ pub struct WeatherValue {
 }
 
 const MAX_FEATURES: usize = 5_000;
+/// Asks a policy whether anything at all is withheld. No field has this name.
+pub(crate) const EVERY_FIELD: &str = "*";
 
 impl Atlas {
     pub fn may_see(&self, viewer: &Viewer, source_id: &str) -> bool {
         self.entry(source_id).is_ok_and(|e| {
-            e.connector.descriptor().policy.permits(viewer.audience).is_ok()
+            viewer.permits(&e.connector.descriptor().policy).is_ok()
                 && viewer.source_ids.as_ref().is_none_or(|ids| ids.iter().any(|i| i == source_id))
         })
+    }
+
+    /// Whether `viewer` may see this field of a source, and so everything calculated from it.
+    pub(crate) fn may_see_field(&self, viewer: &Viewer, source_id: &str, field: &str) -> bool {
+        self.may_see(viewer, source_id) && self.descriptor(source_id).is_ok_and(|d| viewer.reveals(&d.policy, field))
     }
 
     fn visible_sources(&self, viewer: &Viewer) -> Vec<SourceDescriptor> {
@@ -190,7 +250,7 @@ impl Atlas {
 
     pub(crate) fn check(&self, viewer: &Viewer, source_id: &str) -> Result<SourceDescriptor> {
         let d = self.descriptor(source_id)?;
-        d.policy.permits(viewer.audience)?;
+        viewer.permits(&d.policy)?;
         if !self.may_see(viewer, source_id) {
             return Err(AtlasError::Forbidden(format!("no access to the source {source_id}")));
         }
@@ -201,10 +261,12 @@ impl Atlas {
         let ids: std::collections::BTreeSet<_> = source_ids.into_iter().collect();
         let of = |id: String| {
             let d = self.descriptor(&id).ok()?;
+            // Said once more here, because this line follows the data to wherever it is shown.
+            let invented = d.simulated && !d.license.attribution.to_lowercase().contains("simulated");
             Some(Attribution {
                 source_id: id,
                 name: d.name,
-                text: d.license.attribution,
+                text: if invented { format!("Simulated data. {}", d.license.attribution) } else { d.license.attribution },
                 url: d.license.attribution_url,
                 license: d.license.name,
             })
@@ -213,24 +275,24 @@ impl Atlas {
     }
 
     /// Before the first recorded revision nobody can say what was known, only what had happened.
-    fn time_basis(&self, as_of: Option<Timestamp>) -> Result<TimeBasis> {
+    fn time_basis(&self, as_of: Option<Timestamp>, source_ids: &[String]) -> Result<TimeBasis> {
         Ok(match as_of {
             None => TimeBasis::Current,
-            Some(t) if self.0.db.knowledge_since()?.is_some_and(|k| t >= k) => TimeBasis::Knowledge,
+            Some(t) if self.0.db.knowledge_since(Some(source_ids))?.is_some_and(|k| t >= k) => TimeBasis::Knowledge,
             Some(_) => TimeBasis::EventChronology,
         })
     }
 
     fn storage_query(&self, viewer: &Viewer, f: &RecordFilter) -> Result<(RecordQuery, TimeBasis)> {
-        let basis = self.time_basis(f.as_of)?;
-        let inside = matches!(viewer.audience, Audience::Operator | Audience::Member);
-        // A filter on a field that is withheld would reveal it one comparison at a time.
-        let reveals = |d: &SourceDescriptor| {
-            let hidden = |name: &str| d.policy.approved_fields.as_ref().is_some_and(|a| !a.iter().any(|x| x == name));
-            !inside && ((f.min_value.is_some() || f.max_value.is_some()) && hidden("value") || f.text.is_some() && hidden("summary"))
+        // A filter on a field that is withheld would reveal it one comparison at a time. The search
+        // index knows every text of a record, so where any field is withheld there is no search.
+        let gives_away = |d: &SourceDescriptor| {
+            (f.min_value.is_some() || f.max_value.is_some()) && !viewer.reveals(&d.policy, "value")
+                || f.text.is_some() && !viewer.reveals(&d.policy, EVERY_FIELD)
         };
         let wanted = |d: &SourceDescriptor| f.source_ids.is_empty() || f.source_ids.contains(&d.id);
-        let ids = self.visible_sources(viewer).into_iter().filter(|d| wanted(d) && !reveals(d)).map(|d| d.id).collect();
+        let ids: Vec<String> = self.visible_sources(viewer).into_iter().filter(|d| wanted(d) && !gives_away(d)).map(|d| d.id).collect();
+        let basis = self.time_basis(f.as_of, &ids)?;
         let to = if basis == TimeBasis::EventChronology { f.to.into_iter().chain(f.as_of).min() } else { f.to };
         let q = RecordQuery {
             kinds: f.kinds.clone(),
@@ -251,9 +313,10 @@ impl Atlas {
     }
 
     fn view(&self, viewer: &Viewer, hit: RecordHit) -> Result<RecordView> {
-        let policy = self.descriptor(&hit.record.source_id)?.policy;
+        let d = self.descriptor(&hit.record.source_id)?;
         Ok(RecordView {
-            record: policy.project(viewer.audience, hit.record)?,
+            simulated: d.simulated,
+            record: viewer.project(&d.policy, hit.record)?,
             revision: hit.revision,
             known_from: hit.known_from,
             verified_at: hit.verified_at,
@@ -287,13 +350,8 @@ impl Atlas {
         let revisions = self.0.db.revisions(id)?;
         let show = |r: Revision| {
             // Names of withheld fields are withheld as well.
-            let record = policy.project(viewer.audience, r.record)?;
-            let changed = match &policy.approved_fields {
-                Some(f) if !matches!(viewer.audience, Audience::Operator | Audience::Member) => {
-                    r.changed.into_iter().filter(|c| f.contains(c)).collect()
-                }
-                _ => r.changed,
-            };
+            let record = viewer.project(&policy, r.record)?;
+            let changed = r.changed.into_iter().filter(|c| viewer.reveals(&policy, c)).collect();
             Ok(Revision { record, changed, ..r })
         };
         revisions.into_iter().map(show).collect()
@@ -327,21 +385,22 @@ impl Atlas {
             kinds: vec![spec.kind.clone()],
             source_ids: vec![d.id.clone()],
             bbox: q.bbox,
-            from: window.map(|h| at - Duration::hours(i64::from(h))),
+            from: window.map(|h| hours_before(at, i64::from(h))).transpose()?,
             to: window.map(|_| at),
             valid_at: window.is_none().then_some(at),
             as_of: q.at,
             min_value: q.min_value,
             ..Default::default()
         };
-        let time_basis = self.time_basis(q.at)?;
+        let time_basis = self.time_basis(q.at, &f.source_ids)?;
         let total = self.count(viewer, &f)?;
         let limit = q.limit.unwrap_or(MAX_FEATURES).clamp(1, MAX_FEATURES);
         let binned = total > limit as u64;
         let features = if binned {
             let bins = self.bins(viewer, &f, q.cell.unwrap_or(2.0))?;
+            let highest = viewer.reveals(&d.policy, "value");
             bins.into_iter()
-                .map(|b| json!({"type": "Feature", "geometry": {"type": "Point", "coordinates": [b.lon, b.lat]}, "properties": {"count": b.count, "value": b.max_value}}))
+                .map(|b| json!({"type": "Feature", "geometry": {"type": "Point", "coordinates": [b.lon, b.lat]}, "properties": {"count": b.count, "value": b.max_value.filter(|_| highest)}}))
                 .collect()
         } else {
             let list = self.records(viewer, &RecordFilter { limit: Some(limit), ..f })?;
@@ -349,13 +408,15 @@ impl Atlas {
         };
         let state = self.status(&d)?.state;
         let outside = q.bbox.is_some_and(|b| !overlaps(&b, &d.coverage.bbox));
+        // What the source no longer allows to be kept is not there because it was deleted.
+        let deleted = d.policy.retention_days.is_some_and(|days| q.at.is_some_and(|at| self.now() - at > Duration::days(i64::from(days))));
         let note = match state {
             _ if !features.is_empty() => LayerNote::Data,
             SourceState::Disabled => LayerNote::SourceDisabled,
             SourceState::Pending => LayerNote::AwaitingFirstRefresh,
             SourceState::Unavailable => LayerNote::SourceUnavailable,
             _ if outside => LayerNote::NoCoverage,
-            _ if q.at.is_some() && time_basis == TimeBasis::EventChronology => LayerNote::NoHistory,
+            _ if q.at.is_some() && (deleted || time_basis == TimeBasis::EventChronology) => LayerNote::NoHistory,
             // Switched off before anything was ever stored.
             SourceState::Offline if self.status(&d)?.last_success.is_none() => LayerNote::SourceUnavailable,
             _ => LayerNote::NoEvents,
@@ -370,11 +431,10 @@ impl Atlas {
     pub fn series(&self, viewer: &Viewer, id: &str, q: &PointQuery) -> Result<SeriesView> {
         let series = self.0.db.series(id)?;
         let d = self.check(viewer, &series.source_id)?;
-        let inside = matches!(viewer.audience, Audience::Operator | Audience::Member);
-        if !inside && d.policy.approved_fields.as_ref().is_some_and(|f| !f.iter().any(|x| x == "value")) {
+        if !viewer.reveals(&d.policy, "value") {
             return Err(AtlasError::Forbidden(format!("the values of {} are not shared", d.name)));
         }
-        let time_basis = self.time_basis(q.as_of)?;
+        let time_basis = self.time_basis(q.as_of, std::slice::from_ref(&series.source_id))?;
         // Values from before the first recording can only be shown as they are known today.
         let q = match time_basis {
             TimeBasis::EventChronology => PointQuery { as_of: None, to: q.to.into_iter().chain(q.as_of).min(), ..q.clone() },
@@ -432,7 +492,7 @@ impl Atlas {
         let mut m = Map::new();
         m.insert("records".into(), json!(per_source));
         m.insert("bytes".into(), self.0.db.size_bytes().into());
-        m.insert("knowledge_since".into(), json!(self.0.db.knowledge_since()?));
+        m.insert("knowledge_since".into(), json!(self.0.db.knowledge_since(None)?));
         Ok(m)
     }
 }

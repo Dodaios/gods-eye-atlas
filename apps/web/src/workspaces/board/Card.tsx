@@ -74,7 +74,7 @@ export const Card = memo(function Card({ data: { card, dim, editable }, selected
           <em>{name("evidence", card.class, readable(card.class))}</em>
         )}
       </header>
-      <h3>{card.title}</h3>
+      <h3>{card.not_shared ? t("board.notShared") : card.title}</h3>
       {r && (
         <>
           {typeof r.value === "number" && (

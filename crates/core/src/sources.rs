@@ -223,6 +223,7 @@ impl Atlas {
 
     /// Refreshes one source now. The provider's minimum interval applies to people as well.
     pub async fn refresh(&self, id: &str) -> Result<RefreshReport> {
+        self.catch_up()?;
         let (entry, now) = (self.entry(id)?, self.now());
         let d = entry.connector.descriptor();
         let h = self.health(id)?;
@@ -242,7 +243,7 @@ impl Atlas {
         }
         let _only_one = entry.busy.try_lock().map_err(|_| AtlasError::Conflict(format!("{} is being refreshed already", d.name)))?;
         let started = Instant::now();
-        self.0.db.set_health(&HealthRow { last_attempt: Some(now), ..h.clone() })?;
+        self.0.db.note_refresh(&HealthRow { last_attempt: Some(now), ..h.clone() })?;
 
         let result = match self.fetcher(&entry) {
             Err(e) => Err(e),
@@ -282,7 +283,7 @@ impl Atlas {
                 self.store(d, batch, now, &mut report)?.changes
             }
         };
-        self.0.db.set_health(&HealthRow {
+        self.0.db.note_refresh(&HealthRow {
             last_success: Some(now),
             data_timestamp,
             consecutive_failures: 0,
@@ -310,7 +311,13 @@ impl Atlas {
                 false
             }
         });
-        let ingest = self.0.db.ingest_records(&batch.records, now)?;
+        let mut ingest = self.0.db.ingest_records(&batch.records, now)?;
+        if batch.complete && batch.rejected.is_empty() {
+            let listed = batch.records.iter().map(|r| r.id.as_str()).collect();
+            ingest.changes.extend(self.0.db.withdraw_missing(&d.id, &listed, now)?.changes);
+        } else if batch.complete {
+            batch.rejected.push("nothing was withdrawn, because it could be one of the unreadable entries".into());
+        }
         report.series_points = self.0.db.ingest_series(&batch.series, now)?;
         self.0.db.put_grids(&batch.grids)?;
         let count = |k: ChangeKind| ingest.changes.iter().filter(|c| c.kind == k).count();
@@ -391,7 +398,7 @@ impl Atlas {
             _ => None,
         };
         let paused = h.suspended_until.map(|t| format!("; next attempt after {}", t.format("%H:%M UTC"))).unwrap_or_default();
-        if let Err(e) = self.0.db.set_health(&h) {
+        if let Err(e) = self.0.db.note_refresh(&h) {
             tracing::error!("health of {id}: {e}");
         }
         let mut a = Activity::new(Stream::System, "scheduler", "refresh", format!("{} could not be refreshed{paused}", d.name), now);
@@ -404,6 +411,9 @@ impl Atlas {
     }
 
     pub(crate) async fn refresh_due(&self) {
+        if let Err(e) = self.catch_up() {
+            tracing::error!("stored decisions: {e}");
+        }
         if self.0.network.is_offline() {
             return;
         }

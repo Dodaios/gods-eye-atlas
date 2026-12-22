@@ -165,4 +165,30 @@ CREATE TRIGGER records_withdrawn AFTER UPDATE OF withdrawn ON records WHEN old.w
     UPDATE record_counts SET n = n + (new.withdrawn = 0) - (old.withdrawn = 0) WHERE source_id = new.source_id;
 END;
 "#,
+    r#"
+-- Cards and connections that were taken away. Undoing that brings back what the application had
+-- written, which nobody could claim again.
+CREATE TABLE board_removed (
+    id       TEXT PRIMARY KEY,
+    board_id TEXT NOT NULL REFERENCES boards (id) ON DELETE CASCADE,
+    is_node  INTEGER NOT NULL,
+    at       INTEGER NOT NULL,
+    payload  TEXT NOT NULL
+);
+
+-- When the first record of a source was stored: before that, nothing is known about it.
+ALTER TABLE record_counts ADD COLUMN since INTEGER;
+UPDATE record_counts SET since = (SELECT min(known_from) FROM (
+    SELECT known_from FROM records r WHERE r.source_id = record_counts.source_id
+    UNION ALL
+    SELECT v.known_from FROM record_revisions v JOIN records r USING (rid) WHERE r.source_id = record_counts.source_id));
+DROP TRIGGER records_added;
+CREATE TRIGGER records_added AFTER INSERT ON records BEGIN
+    INSERT INTO record_counts VALUES (new.source_id, new.withdrawn = 0, new.known_from)
+    ON CONFLICT DO UPDATE SET n = n + excluded.n, since = min(coalesce(since, excluded.since), excluded.since);
+END;
+
+-- Tells a backup of this installation from one of another.
+INSERT INTO settings VALUES ('installation', json_quote(lower(hex(randomblob(16)))));
+"#,
 ];

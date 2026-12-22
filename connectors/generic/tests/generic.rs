@@ -198,3 +198,23 @@ fn the_outline_shows_structure_but_no_contents() {
     assert_eq!(serde_json::to_value(&o).unwrap(), json!({"/a": "list of 1", "/a/0/name": "text", "/a/0/n": "number"}));
     assert_eq!(outline(Format::Csv, b"id;value\n1;2").unwrap().keys().collect::<Vec<_>>(), ["/id", "/value"]);
 }
+
+#[test]
+fn a_number_that_can_be_read_in_two_ways_is_refused() {
+    let read = |text: &str, decimal: Value| {
+        let mut m: Value = json!({"id": "numbers", "name": "N", "provider": "P", "license": {"name": "own", "attribution": "P"}, "format": "json", "kind": "x",
+            "mapping": {"key": {"const": "1"}, "title": {"const": "t"}, "time": {"from": {"const": "2026-01-01"}}, "value": {"from": "/v", "unit": "m"}},
+            "layer": {"title": "N", "style": {"color": "#ffffff", "shape": "circle"}}});
+        m["decimal"] = decimal;
+        let m: Manifest = serde_json::from_value(m).unwrap();
+        let parsed = parse(&m, json!([{"v": text}]).to_string().as_bytes(), Utc::now());
+        parsed.ok().and_then(|b| b.records[0].value)
+    };
+    assert_eq!(
+        [read("12,5", Value::Null), read("0,125", Value::Null), read("1234.5", Value::Null)],
+        [Some(12.5), Some(0.125), Some(1234.5)]
+    );
+    assert_eq!([read("1,234", Value::Null), read("1,234.5", Value::Null)], [None, None]);
+    assert_eq!([read("1,234", json!("point")), read("1,234.5", json!("point"))], [Some(1234.0), Some(1234.5)]);
+    assert_eq!([read("1,234", json!("comma")), read("1.234,5", json!("comma"))], [Some(1.234), Some(1234.5)]);
+}

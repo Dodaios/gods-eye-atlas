@@ -47,7 +47,7 @@ fn a_correction_creates_a_revision_and_the_past_stays_readable() {
     let revs = db.revisions("usgs:a").unwrap();
     assert_eq!((revs[0].known_from, revs[0].known_to), (t(1), Some(t(3))));
     assert_eq!((revs[1].known_from, revs[1].known_to), (t(3), None));
-    assert_eq!(db.knowledge_since().unwrap(), Some(t(1)));
+    assert_eq!(db.knowledge_since(None).unwrap(), Some(t(1)));
 }
 
 #[test]
@@ -306,6 +306,7 @@ fn removing_a_card_removes_its_threads_and_dangling_threads_are_refused() {
     let (_d, db) = open();
     db.put_board(&Board { id: "b".into(), title: "B".into(), description: String::new(), created_at: t(0), updated_at: t(0) }).unwrap();
     let node = |id: &str| BoardNode {
+        derived_from: vec![],
         id: id.into(),
         board_id: "b".into(),
         node_type: NodeType::Note,
@@ -342,7 +343,7 @@ fn removing_a_card_removes_its_threads_and_dangling_threads_are_refused() {
     };
     db.put_board_items(&[node("n1"), node("n2")], &[edge("e", "n2")], t(1)).unwrap();
     assert!(matches!(db.put_board_items(&[], &[edge("x", "ghost")], t(1)), Err(StorageError::NotFound(_))));
-    db.delete_node("b", "n2").unwrap();
+    db.change_board(&BoardChange { board_id: "b", delete_nodes: &["n2".to_owned()], ..Default::default() }, t(1)).unwrap();
     let c = db.board("b").unwrap();
     assert_eq!((c.nodes.len(), c.edges.len()), (1, 0));
     assert_eq!(c.board.updated_at, t(1));
@@ -358,7 +359,7 @@ fn backup_and_restore_keep_the_data_and_the_replaced_file() {
     db.ingest_records(&[quake("later", 0.0, 0.0, 4.0, t(2))], t(2)).unwrap();
     let path = db.path().to_owned();
     drop(db);
-    let kept = restore(&copy, &path).unwrap().expect("there was a database before");
+    let kept = restore(&copy, &path).unwrap().kept.expect("there was a database before");
     let db = Db::open(&path).unwrap();
     assert_eq!(ids(&db.query_records(&RecordQuery::default()).unwrap()), ["a"]);
     let kept = Db::open(&kept).unwrap();
@@ -389,7 +390,7 @@ fn only_the_owner_can_read_what_is_stored() {
     // Files of an earlier version, and a backup that was copied carelessly.
     std::fs::set_permissions(dir.join("atlas.db"), PermissionsExt::from_mode(0o644)).unwrap();
     std::fs::set_permissions(dir.join("copy.db"), PermissionsExt::from_mode(0o644)).unwrap();
-    assert!(restore(&dir.join("copy.db"), &dir.join("other.db")).unwrap().is_none());
+    assert_eq!(restore(&dir.join("copy.db"), &dir.join("other.db")).unwrap().kept, None);
     assert_eq!(mode(&dir.join("other.db")), 0o600);
     let _db = Db::open(&dir.join("atlas.db")).unwrap();
     assert_eq!(mode(&dir.join("atlas.db")), 0o600);
@@ -427,4 +428,149 @@ fn readers_work_while_a_large_import_is_running() {
             });
         }
     });
+}
+
+#[test]
+fn using_a_key_cannot_undo_its_revocation() {
+    let (_d, db) = open();
+    let k: ApiKey = serde_json::from_value(json!({"id": "k", "name": "n", "prefix": "atlas_", "scopes": ["data:read"], "source_ids": [],
+        "requests_per_minute": 1, "created_at": t(0)}))
+    .unwrap();
+    db.create_api_key(&k, "hash").unwrap();
+    assert!(db.revoke_api_key("k", t(1)).unwrap());
+    // The request had read the key before it was revoked and reports its use afterwards.
+    db.touch_api_key("k", t(2)).unwrap();
+    let now = db.api_key("k").unwrap();
+    assert_eq!((now.revoked_at, now.last_used_at), (Some(t(1)), Some(t(2))));
+    assert!(!db.revoke_api_key("k", t(3)).unwrap());
+    assert_eq!(db.api_key("k").unwrap().revoked_at, Some(t(1)));
+}
+
+#[test]
+fn a_board_changes_completely_or_not_at_all_and_never_another_one() {
+    let (_d, db) = open();
+    let board = |id: &str| Board { id: id.into(), title: id.into(), description: String::new(), created_at: t(0), updated_at: t(0) };
+    let card = |id: &str, board: &str, title: &str| -> BoardNode {
+        serde_json::from_value(
+            json!({"id": id, "board_id": board, "node_type": "note", "class": "annotation", "title": title, "x": 0.0, "y": 0.0,
+            "created_by": "x", "created_at": t(0), "updated_at": t(0)}),
+        )
+        .unwrap()
+    };
+    let thread = |id: &str, board: &str, from: &str, to: &str| -> BoardEdge {
+        serde_json::from_value(json!({"id": id, "board_id": board, "from": from, "to": to, "relation": "supports", "status": "unconfirmed",
+            "justification": "", "created_by": "x", "created_at": t(0)}))
+        .unwrap()
+    };
+    db.put_board(&board("one")).unwrap();
+    db.put_board(&board("two")).unwrap();
+    db.put_board_items(&[card("a", "one", "A"), card("b", "one", "B")], &[thread("ab", "one", "a", "b")], t(1)).unwrap();
+    db.put_board_items(&[card("z", "two", "Z")], &[], t(1)).unwrap();
+    assert!(db.put_board_items(&[card("a", "two", "forged")], &[], t(2)).is_err());
+    assert!(db.put_board_items(&[], &[thread("az", "two", "a", "z")], t(2)).is_err(), "no connection between boards");
+
+    let gone = ["a".to_owned()];
+    let change =
+        |edges: &[BoardEdge]| db.change_board(&BoardChange { board_id: "one", delete_nodes: &gone, edges, ..Default::default() }, t(3));
+    assert!(change(&[thread("bx", "one", "b", "nowhere")]).is_err());
+    assert_eq!(db.board("one").unwrap().nodes.len(), 2, "the failed change took nothing away");
+    change(&[]).unwrap();
+    let left = db.board("one").unwrap();
+    assert_eq!((left.nodes.len(), left.edges.len()), (1, 0));
+    let (cards, threads) = db.removed_from_board("one").unwrap();
+    assert_eq!((cards[0].title.as_str(), threads[0].id.as_str()), ("A", "ab"));
+}
+
+#[test]
+fn a_complete_list_withdraws_what_it_no_longer_has() {
+    let (_d, db) = open();
+    db.ingest_records(&[quake("a", 0.0, 0.0, 4.0, t(1)), quake("b", 0.0, 0.0, 4.0, t(1))], t(1)).unwrap();
+    let kept = db.query_records(&RecordQuery::default()).unwrap().items.into_iter().find(|h| h.record.source_key == "b").unwrap().record.id;
+    let source = quake("a", 0.0, 0.0, 4.0, t(1)).source_id;
+    let r = db.withdraw_missing(&source, &[kept.as_str()].into(), t(2)).unwrap();
+    assert_eq!((r.changes.len(), r.changes[0].kind), (1, ChangeKind::Withdrawn));
+    assert_eq!(ids(&db.query_records(&RecordQuery::default()).unwrap()), ["b"]);
+    assert_eq!(ids(&db.query_records(&RecordQuery { as_of: Some(t(1)), ..Default::default() }).unwrap()).len(), 2);
+    // It comes back when the provider lists it again.
+    db.ingest_records(&[quake("a", 0.0, 0.0, 4.0, t(1))], t(3)).unwrap();
+    assert_eq!(db.query_records(&RecordQuery::default()).unwrap().items.len(), 2);
+}
+
+#[test]
+fn knowledge_begins_with_each_source() {
+    let (_d, db) = open();
+    assert_eq!(db.knowledge_since(None).unwrap(), None);
+    db.ingest_records(&[quake("a", 0.0, 0.0, 4.0, t(1))], t(5)).unwrap();
+    db.ingest_records(&[Record::new("late", "1", "x", "x", t(0), t(0))], t(9)).unwrap();
+    let since = |s: &[&str]| db.knowledge_since(Some(&s.iter().map(|s| s.to_string()).collect::<Vec<_>>())).unwrap();
+    assert_eq!(
+        (since(&["usgs"]), since(&["late"]), since(&["usgs", "late"]), since(&["none"])),
+        (Some(t(5)), Some(t(9)), Some(t(9)), None)
+    );
+    assert_eq!(db.knowledge_since(None).unwrap(), Some(t(5)));
+}
+
+/// A backup from before must not give back what was taken away since.
+#[test]
+fn restoring_revives_neither_access_nor_missions() {
+    let (d, db) = open();
+    let key = |id: &str| -> ApiKey {
+        serde_json::from_value(json!({"id": id, "name": id, "prefix": "atlas_", "scopes": ["data:read"], "source_ids": [], "requests_per_minute": 1, "created_at": t(0)})).unwrap()
+    };
+    let user =
+        |id: &str, role: &str| -> User { serde_json::from_value(json!({"id": id, "name": id, "role": role, "created_at": t(0)})).unwrap() };
+    let mission = |id: &str| -> Mission {
+        serde_json::from_value(json!({"id": id, "title": id, "objective": "", "starts_at": t(0), "ends_at": t(99), "interval_secs": 60, "source_ids": [], "allow_research": false,
+            "budget": MissionBudget::default(), "state": "WAITING", "board_id": "b", "cycle": 1, "next_run_at": t(1), "created_at": t(0), "updated_at": t(0)}))
+        .unwrap()
+    };
+    let approved = |id: &str| -> Integration {
+        serde_json::from_value(
+            json!({"id": id, "manifest": {}, "state": "active", "approved_hash": "h", "created_at": t(0), "updated_at": t(0)}),
+        )
+        .unwrap()
+    };
+    for id in ["ended", "valid"] {
+        db.create_api_key(&key(id), id).unwrap();
+        db.create_mission(&mission(id)).unwrap();
+        db.put_user(&user(id, "admin"), "old password").unwrap();
+        db.put_integration(&approved(id)).unwrap();
+    }
+    db.create_session("cookie", "valid", t(1_000_000), t(0)).unwrap();
+    db.set_setting("ai", &json!({"allow_billable": true})).unwrap();
+    let copy = d.path().join("backup.db");
+    db.backup_to(&copy).unwrap();
+
+    db.revoke_api_key("ended", t(1)).unwrap();
+    db.update_mission("ended", |m| m.state = MissionState::Cancelled).unwrap();
+    db.delete_user("ended").unwrap();
+    db.put_user(&user("valid", "viewer"), "new password").unwrap();
+    db.put_integration(&Integration { state: IntegrationState::Disabled, approved_hash: None, ..approved("ended") }).unwrap();
+    db.set_setting("ai", &json!({"allow_billable": false})).unwrap();
+    let path = db.path().to_owned();
+    drop(db);
+
+    let r = restore(&copy, &path).unwrap();
+    assert_eq!((r.same_installation, r.keys_ended, r.missions_paused), (true, 1, 1));
+    let db = Db::open(&path).unwrap();
+    assert!(db.api_key("ended").unwrap().revoked_at.is_some() && db.api_key("valid").unwrap().revoked_at.is_none());
+    assert_eq!((db.mission("ended").unwrap().state, db.mission("valid").unwrap().state), (MissionState::Cancelled, MissionState::Paused));
+    let (left, hash) = db.user_with_hash("valid").unwrap().unwrap();
+    assert_eq!((db.users().unwrap().len(), left.role, hash.as_str()), (1, Role::Viewer, "new password"));
+    assert_eq!(
+        (db.integration("ended").unwrap().state, db.integration("valid").unwrap().state),
+        (IntegrationState::Disabled, IntegrationState::Active)
+    );
+    assert_eq!(db.setting::<serde_json::Value>("ai").unwrap().unwrap()["allow_billable"], false);
+    assert!(db.session_user("cookie", t(1)).unwrap().is_none());
+    drop(db);
+
+    // On another computer nothing says which keys are still meant to work.
+    let elsewhere = d.path().join("new/atlas.db");
+    let r = {
+        std::fs::create_dir(d.path().join("new")).unwrap();
+        restore(&copy, &elsewhere).unwrap()
+    };
+    assert_eq!((r.same_installation, r.keys_ended, r.missions_paused, r.kept), (false, 2, 2, None));
+    assert_eq!(Db::open(&elsewhere).unwrap().users().unwrap().len(), 2);
 }

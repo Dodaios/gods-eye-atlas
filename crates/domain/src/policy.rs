@@ -96,6 +96,12 @@ impl DataPolicy {
         if ok { Ok(()) } else { Err(Denied(audience)) }
     }
 
+    /// Whether `audience` may see this field, named as in [`DataPolicy::approved_fields`].
+    pub fn reveals(&self, audience: Audience, field: &str) -> bool {
+        let inside = matches!(audience, Audience::Operator | Audience::Member);
+        self.permits(audience).is_ok() && (inside || self.approved_fields.as_ref().is_none_or(|a| a.iter().any(|f| f == field)))
+    }
+
     /// Returns the record as `audience` may see it, or the refusal.
     pub fn project(&self, audience: Audience, mut record: Record) -> Result<Record, Denied> {
         self.permits(audience)?;
@@ -150,6 +156,8 @@ mod tests {
         let seen = p.project(Audience::ApiClient, r.clone()).unwrap();
         assert_eq!(seen.attributes.keys().collect::<Vec<_>>(), ["closure"]);
         assert_eq!(seen.summary, None);
+        assert!(p.reveals(Audience::ApiClient, "closure") && !p.reveals(Audience::ApiClient, "value"));
+        assert!(p.reveals(Audience::Member, "value") && !DataPolicy::private().reveals(Audience::Member, "value"));
         assert_eq!(p.project(Audience::Operator, r.clone()).unwrap(), r);
     }
 }

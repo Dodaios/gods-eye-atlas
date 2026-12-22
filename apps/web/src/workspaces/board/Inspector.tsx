@@ -44,7 +44,10 @@ export function CardInspector({
   useEffect(() => {
     if (unnamed) first.current?.select();
   }, [card.id]);
-  const own = !card.record_id && card.node_type !== "calculation" && card.node_type !== "data_source";
+  // The words of an agent stay its own, and nobody can answer to what they cannot see.
+  const agent = card.created_by.startsWith("agent:") && !card.record_id;
+  const fixed = agent || card.not_shared || card.node_type === "data_source";
+  const own = !fixed && !card.record_id && card.node_type !== "calculation";
   const save = (more: Partial<BoardNode> = {}) => {
     const next = { ...stored(card), title: title.trim() || card.title, body, ...more };
     if (next.title !== card.title || next.body !== (card.body ?? "") || Object.keys(more).length) onChange(next);
@@ -71,7 +74,7 @@ export function CardInspector({
           )}
         </Field>
       ) : (
-        <h2>{card.title}</h2>
+        <h2>{card.not_shared ? t("board.notShared") : card.title}</h2>
       )}
       {own && editable && card.node_type !== "group" && card.class !== "model_explanation" && (
         <Field label={t("board.cardType")}>
@@ -93,7 +96,8 @@ export function CardInspector({
           )}
         </Field>
       )}
-      {editable ? (
+      {card.not_shared && <p className="quiet">{t("board.notSharedHelp")}</p>}
+      {editable && !fixed ? (
         <Field label={t(own ? "board.text" : "board.remark")}>
           {(id) => (
             <textarea

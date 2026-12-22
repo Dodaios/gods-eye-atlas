@@ -10,11 +10,14 @@ mod routes;
 
 use atlas_core::{Atlas, AtlasError, Caller};
 use axum::Router;
-use axum::http::{HeaderName, HeaderValue, StatusCode, header};
+use axum::extract::connect_info::IntoMakeServiceWithConnectInfo;
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
+use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
@@ -43,11 +46,27 @@ struct Shared {
     web_dir: Option<PathBuf>,
     openapi: String,
     limits: guard::Limits,
+    /// Checking a password takes much time and memory on purpose, so only a few at once.
+    sign_ins: tokio::sync::Semaphore,
+    caught_up: Mutex<Option<Instant>>,
 }
 
 impl Server {
     pub fn new(atlas: Atlas, mode: Mode, web_dir: Option<PathBuf>) -> Self {
-        Server(Arc::new(Shared { atlas, mode, web_dir, openapi: openapi().to_string(), limits: guard::Limits::default() }))
+        Server(Arc::new(Shared {
+            atlas,
+            mode,
+            web_dir,
+            openapi: openapi().to_string(),
+            limits: guard::Limits::default(),
+            sign_ins: tokio::sync::Semaphore::new(2),
+            caught_up: Mutex::default(),
+        }))
+    }
+
+    /// The router as `axum::serve` takes it, so that requests know where they come from.
+    pub fn service(&self, extra: Router) -> IntoMakeServiceWithConnectInfo<Router, SocketAddr> {
+        self.router(extra).into_make_service_with_connect_info()
     }
 
     /// `extra` holds further routes that are guarded in the same way, such as `/mcp`.
@@ -130,6 +149,9 @@ pub(crate) struct Ctx {
     pub path: Vec<(String, String)>,
     /// The secret of the browser session, if there is one.
     pub session: Option<String>,
+    /// Where the request comes from, for counting attempts.
+    pub address: String,
+    pub headers: HeaderMap,
 }
 
 impl Ctx {

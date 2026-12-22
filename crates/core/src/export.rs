@@ -19,7 +19,7 @@ impl Atlas {
     /// Records as a file. The licence and the wording it asks for travel with every row, because
     /// the file will be read where this application cannot add them.
     pub fn export_records(&self, viewer: &Viewer, filter: &RecordFilter, format: RecordFormat, actor: &str) -> Result<String> {
-        let viewer = Viewer { audience: Audience::Export, ..viewer.clone() };
+        let viewer = viewer.passing_to(Audience::Export);
         let mut rows = Vec::new();
         let mut cursor = filter.cursor.clone();
         let mut attribution = std::collections::BTreeMap::new();
@@ -56,10 +56,10 @@ impl Atlas {
             }
             RecordFormat::Csv => {
                 let mut out = String::from(
-                    "id,kind,title,event_time,value,unit,longitude,latitude,revision,source,retrieved_at,original,attributes,license,attribution\r\n",
+                    "id,kind,title,event_time,value,unit,longitude,latitude,revision,source,retrieved_at,original,attributes,license,attribution,simulated\r\n",
                 );
                 for r in &rows {
-                    let (r, revision) = (&r.record, r.revision);
+                    let (r, revision, simulated) = (&r.record, r.revision, r.simulated);
                     let center = r.geometry.as_ref().map(|g| g.center());
                     let number = |v: Option<f64>| v.map(|v| v.to_string()).unwrap_or_default();
                     let source = attribution.get(&r.source_id);
@@ -79,6 +79,7 @@ impl Atlas {
                         text(&serde_json::to_string(&r.attributes).map_err(internal)?),
                         text(source.map(|a| a.license.as_str()).unwrap_or_default()),
                         text(source.map(|a| a.text.as_str()).unwrap_or_default()),
+                        simulated.to_string(),
                     ];
                     out.push_str(&cells.join(","));
                     out.push_str("\r\n");

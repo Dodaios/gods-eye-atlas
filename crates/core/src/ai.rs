@@ -215,6 +215,7 @@ impl Atlas {
     pub async fn ask(
         &self,
         caller: &Viewer,
+        owner: &str,
         ask: Ask,
         cancel: &CancellationToken,
         on_event: &mut (dyn FnMut(Event) + Send),
@@ -268,7 +269,7 @@ impl Atlas {
         self.log(vec![done]);
         let answer = Answer { id: run_id.clone(), question, model: format!("{}/{model}", info.id), processing: info.processing, report };
         let mut kept = self.0.answers.lock().expect("answer lock");
-        kept.push_back(answer.clone());
+        kept.push_back((owner.to_owned(), answer.clone()));
         if kept.len() > KEPT_ANSWERS {
             kept.pop_front();
         }
@@ -276,12 +277,12 @@ impl Atlas {
     }
 
     /// Keeps an answer as a card, marked as a model's explanation, with the evidence it used. Only
-    /// answers this installation produced itself can be pinned.
+    /// answers this installation gave to the same person can be pinned.
     pub fn pin_answer(&self, board: &str, answer_id: &str, at: [f64; 2], actor: &str) -> Result<atlas_domain::BoardNode> {
         use atlas_domain::*;
         self.0.db.board(board)?;
-        let found = self.0.answers.lock().expect("answer lock").iter().find(|a| a.id == answer_id).cloned();
-        let a = found.ok_or_else(|| AtlasError::NotFound("this answer (answers are kept until the next restart)".into()))?;
+        let found = self.0.answers.lock().expect("answer lock").iter().find(|(owner, a)| a.id == answer_id && owner == actor).cloned();
+        let (_, a) = found.ok_or_else(|| AtlasError::NotFound("this answer (answers are kept until the next restart)".into()))?;
         let report = &a.report;
         let now = self.now();
         let node = BoardNode {
@@ -300,21 +301,29 @@ impl Atlas {
             record_revision: None,
             record: None,
             source_id: None,
+            derived_from: evidence_sources(report),
             data: json!({"model": a.model, "verdict": report.verification.verdict, "evidence": report.evidence.iter().map(|e| json!({"id": e.id, "tool": e.tool, "args": e.args, "sources": e.sources})).collect::<Vec<_>>()}),
             created_by: format!("agent:{}", a.model),
             created_at: now,
             updated_at: now,
         };
         self.0.db.put_board_items(std::slice::from_ref(&node), &[], now)?;
-        self.log_research(board, actor, "pin_answer", format!("Answer to “{}” added", node.title));
+        self.log_derived(board, actor, "pin_answer", format!("Answer to “{}” added", node.title), &node.derived_from);
         Ok(node)
     }
 }
 
 /// A model never sees more than the person asking, and less if it runs elsewhere.
 pub(crate) fn narrowed(caller: &Viewer, processing: Processing) -> Viewer {
-    let audience = if processing == Processing::Local { Audience::LocalAi } else { Audience::ExternalAi };
-    Viewer { boards: caller.boards && processing == Processing::Local, source_ids: caller.source_ids.clone(), audience }
+    let local = processing == Processing::Local;
+    let v = caller.passing_to(if local { Audience::LocalAi } else { Audience::ExternalAi });
+    Viewer { boards: caller.boards && local, missions: false, ..v }
+}
+
+/// The sources a model was shown something of, and may repeat in its answer.
+pub(crate) fn evidence_sources(r: &RunReport) -> Vec<String> {
+    let ids: std::collections::BTreeSet<_> = r.evidence.iter().flat_map(|e| &e.sources).map(|s| s.source_id.clone()).collect();
+    ids.into_iter().collect()
 }
 
 pub(crate) fn stop_text(r: &RunReport) -> String {

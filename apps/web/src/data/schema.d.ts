@@ -1063,6 +1063,8 @@ export interface components {
             at: string;
             /** Format: uint64 */
             count?: number | null;
+            /** @description Sources whose contents the message repeats. Only who may see all of them may read it. */
+            derived_from?: string[];
             /** Format: uint64 */
             duration_ms?: number | null;
             error?: string | null;
@@ -1318,6 +1320,11 @@ export interface components {
              * @default null
              */
             data?: unknown;
+            /**
+             * @description Sources whose contents this card repeats in its own words or numbers, given by the
+             *     application. Only who may see all of them may see the card.
+             */
+            derived_from?: string[];
             /** Format: double */
             height?: number | null;
             id: string;
@@ -1596,7 +1603,13 @@ export interface components {
             notable: boolean;
             text: string;
             title: string;
-            /** @description True when every number was recomputed from stored evidence. */
+            /**
+             * @description For the words of a model: every number in them occurs in what its tools returned. That says
+             *     nothing about whether the words are true.
+             * @default false
+             */
+            traced?: boolean;
+            /** @description True when at least one number was recomputed from stored evidence and none differed. */
             verified: boolean;
         };
         ForecastView: {
@@ -1832,7 +1845,10 @@ export interface components {
              * @description Measurements used.
              */
             n_observations: number;
-            /** @description Errors of the chosen model since `tested_from`, a period that played no part in choosing it. */
+            /**
+             * @description Errors of the shown model since `tested_from`. That period cannot win a model its place, only
+             *     cost it: one that did worse than "no change" in it is not shown.
+             */
             performance: components["schemas"]["Scores"];
             /** @description Every point carries `issued`, `p10` and `p90`. */
             points: components["schemas"]["Point"][];
@@ -1937,6 +1953,18 @@ export interface components {
              */
             next_run_at?: string | null;
             objective: string;
+            /**
+             * @description Whose rights the mission has. They are looked up again in every cycle.
+             * @default {
+             *       "type": "operator"
+             *     }
+             */
+            owner?: components["schemas"]["Owner"];
+            /**
+             * @description Every source it may have read so far. Only who may see all of them may see the mission.
+             * @default []
+             */
+            read_from?: string[];
             /**
              * @description The monitored series, if the mission follows a measurement.
              * @default null
@@ -2132,6 +2160,11 @@ export interface components {
              * @default null
              */
             data?: unknown;
+            /**
+             * @description Sources whose contents this card repeats in its own words or numbers, given by the
+             *     application. Only who may see all of them may see the card.
+             */
+            derived_from?: string[];
             /** Format: double */
             height?: number | null;
             id: string;
@@ -2141,6 +2174,8 @@ export interface components {
              */
             latest_revision?: number | null;
             node_type: components["schemas"]["NodeType"];
+            /** @description The card repeats something the reader may not see, so only its place on the board is told. */
+            not_shared?: boolean;
             /** @description The provider changed the record after it was pinned. */
             outdated: boolean;
             /** @description The enclosing group; groups may be nested. */
@@ -2190,6 +2225,19 @@ export interface components {
         };
         /** @enum {string} */
         Outcome: "started" | "ok" | "skipped" | "failed";
+        /** @description The person or key behind something that goes on by itself. */
+        Owner: {
+            /** @constant */
+            type: "operator";
+        } | {
+            id: string;
+            /** @constant */
+            type: "user";
+        } | {
+            id: string;
+            /** @constant */
+            type: "key";
+        };
         Pair: {
             /** @description `value` or an attribute such as `depth_km`. */
             field: string;
@@ -2414,6 +2462,8 @@ export interface components {
             retrieved_at: string;
             /** Format: uint32 */
             revision: number;
+            /** @description Invented for trying things out. */
+            simulated?: boolean;
             source_id: string;
             /** @description The identifier the provider uses. */
             source_key: string;
@@ -2863,6 +2913,7 @@ export type OfficialForecastView = components['schemas']['OfficialForecastView']
 export type Offline = components['schemas']['Offline'];
 export type Operand = components['schemas']['Operand'];
 export type Outcome = components['schemas']['Outcome'];
+export type Owner = components['schemas']['Owner'];
 export type Pair = components['schemas']['Pair'];
 export type Password = components['schemas']['Password'];
 export type Pin = components['schemas']['Pin'];

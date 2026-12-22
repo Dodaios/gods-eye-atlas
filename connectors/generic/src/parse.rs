@@ -55,6 +55,7 @@ pub fn parse(m: &Manifest, body: &[u8], now: Timestamp) -> Result<Batch, Connect
             groups.into_iter().filter(|(_, g)| g.len() >= a.min_group_size as usize).map(|(k, g)| total_of(m, a, &k, &g, now)).collect();
     }
     batch.series = series.into_values().collect();
+    batch.complete = m.complete || m.aggregate.is_some();
     Ok(batch)
 }
 
@@ -104,10 +105,10 @@ fn entry(m: &Manifest, item: &Value, now: Timestamp) -> Result<(Record, Option<(
     r.valid_from = optional(&map.valid_from)?;
     r.valid_to = optional(&map.valid_to)?;
     if let Some(n) = &map.value {
-        r.value = number(n, item)?;
+        r.value = number(m, n, item)?;
         r.unit = r.value.map(|_| n.unit.clone());
     }
-    r.uncertainty = map.uncertainty.as_ref().map_or(Ok(None), |n| number(n, item))?;
+    r.uncertainty = map.uncertainty.as_ref().map_or(Ok(None), |n| number(m, n, item))?;
     for (name, pointer) in &map.attributes {
         match item.pointer(pointer) {
             None | Some(Value::Null) => {}
@@ -120,7 +121,7 @@ fn entry(m: &Manifest, item: &Value, now: Timestamp) -> Result<(Record, Option<(
             let place = s.place.as_ref().map_or_else(|| Some(r.source_key.clone()), |f| text(f, item)).ok_or("no place for the series")?;
             let issued = optional(&s.issued)?;
             let position = r.geometry.as_ref().map(Geometry::center);
-            let band = |n: &Option<Number>| n.as_ref().map_or(Ok(None), |n| number(n, item));
+            let band = |n: &Option<Number>| n.as_ref().map_or(Ok(None), |n| number(m, n, item));
             let series = Series {
                 id: format!("{}:{place}:{}", m.id, s.metric),
                 source_id: m.id.clone(),
@@ -156,7 +157,7 @@ fn total_of(m: &Manifest, a: &Aggregate, group: &str, entries: &[Record], now: T
 fn geometry(m: &Manifest, item: &Value) -> Result<Option<Geometry>, String> {
     let map = &m.mapping;
     if let (Some(x), Some(y)) = (&map.longitude, &map.latitude) {
-        return match (as_number(item.pointer(x))?, as_number(item.pointer(y))?) {
+        return match (as_number(item.pointer(x), m.decimal)?, as_number(item.pointer(y), m.decimal)?) {
             (Some(x), Some(y)) => Geometry::point(x, y).map(Some).map_err(|e| e.to_string()),
             _ => Ok(None),
         };
@@ -183,23 +184,31 @@ fn text(f: &Field, item: &Value) -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
-fn as_number(v: Option<&Value>) -> Result<Option<f64>, String> {
-    match v {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Number(n)) => Ok(n.as_f64()),
-        Some(Value::String(s)) if s.trim().is_empty() => Ok(None),
-        Some(Value::String(s)) => {
-            let t = s.trim();
-            // `12,5` is a decimal comma; `1,234.5` is ambiguous enough to refuse.
-            let t = if t.contains(',') && !t.contains('.') { t.replacen(',', ".", 1) } else { t.to_owned() };
-            t.parse().map(Some).map_err(|_| format!("`{}` is not a number", short(s)))
-        }
-        Some(other) => Err(format!("`{other}` is not a number")),
-    }
+fn as_number(v: Option<&Value>, decimal: Option<Decimal>) -> Result<Option<f64>, String> {
+    let s = match v {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Number(n)) => return Ok(n.as_f64()),
+        Some(Value::String(s)) if s.trim().is_empty() => return Ok(None),
+        Some(Value::String(s)) => s.trim(),
+        Some(other) => return Err(format!("`{other}` is not a number")),
+    };
+    let plain = match decimal {
+        Some(Decimal::Point) => s.replace(',', ""),
+        Some(Decimal::Comma) => s.replace('.', "").replace(',', "."),
+        None => match s.split_once(',') {
+            None => s.to_owned(),
+            // Three digits after a single comma: thousands or decimals, unless a zero comes first.
+            Some((whole, rest)) if rest.len() == 3 && !matches!(whole.trim_start_matches(['+', '-']), "" | "0") => {
+                return Err(format!("`{}` can be read in two ways; say in the manifest what `decimal` is", short(s)));
+            }
+            Some((whole, rest)) => format!("{whole}.{rest}"),
+        },
+    };
+    plain.parse().map(Some).map_err(|_| format!("`{}` is not a number", short(s)))
 }
 
-fn number(n: &Number, item: &Value) -> Result<Option<f64>, String> {
-    let v = as_number(item.pointer(&n.from))?.map(|v| v * n.scale + n.offset);
+fn number(m: &Manifest, n: &Number, item: &Value) -> Result<Option<f64>, String> {
+    let v = as_number(item.pointer(&n.from), m.decimal)?.map(|v| v * n.scale + n.offset);
     match v {
         Some(v) if !v.is_finite() => Err("the value is not finite".into()),
         // Hides the noise of the conversion, not digits of the measurement.

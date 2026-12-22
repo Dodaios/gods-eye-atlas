@@ -1,3 +1,4 @@
+use crate::read::EVERY_FIELD;
 use crate::{Atlas, Result, Viewer};
 use atlas_domain::{Activity, BBox, Stream, Timestamp};
 use schemars::JsonSchema;
@@ -63,7 +64,22 @@ impl Atlas {
     }
 
     pub fn may_see_activity(&self, viewer: &Viewer, a: &Activity) -> bool {
-        a.source_id.as_ref().is_none_or(|s| self.may_see(viewer, s))
+        let person = viewer.boards && viewer.missions;
+        let of_mission = a.project_id.as_ref().is_some_and(|p| p.starts_with("mission_"));
+        let subject = match a.stream {
+            Stream::Event => true,
+            Stream::Research if of_mission => viewer.missions,
+            Stream::Research => viewer.boards,
+            Stream::Agent if of_mission => viewer.missions,
+            // What somebody asked a model is not for every program with a key.
+            Stream::Agent => person,
+            Stream::System => a.source_id.is_some() || viewer.administration,
+        };
+        // Which fields a provider corrected would name the withheld ones.
+        let quiet = |s: &String| a.operation != "revised" || self.may_see_field(viewer, s, EVERY_FIELD);
+        subject
+            && a.source_id.iter().all(|s| self.may_see(viewer, s) && quiet(s))
+            && a.derived_from.iter().all(|s| self.may_see_field(viewer, s, "value"))
     }
 }
 

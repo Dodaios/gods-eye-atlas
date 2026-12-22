@@ -34,6 +34,8 @@ export const FILE_SOURCE = {
   provider: "Imported file",
   license: { name: "Own data", attribution: "Own data" },
   format: "geojson",
+  // A newer version of the file replaces the older one.
+  complete: true,
   mapping: { key: "/id", title: "/properties/name", time: { from: "/properties/date" } },
   kind: "custom",
   layer: { title: "My GeoJSON file", style: { color: "#c9b458", shape: "diamond" } },

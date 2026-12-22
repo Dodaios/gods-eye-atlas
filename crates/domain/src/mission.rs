@@ -61,9 +61,25 @@ pub struct BudgetUsed {
     pub model_calls: u32,
 }
 
+/// The person or key behind something that goes on by itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", content = "id", rename_all = "snake_case")]
+pub enum Owner {
+    #[default]
+    Operator,
+    User(String),
+    Key(String),
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Mission {
     pub id: String,
+    /// Whose rights the mission has. They are looked up again in every cycle.
+    #[serde(default)]
+    pub owner: Owner,
+    /// Every source it may have read so far. Only who may see all of them may see the mission.
+    #[serde(default)]
+    pub read_from: Vec<String>,
     pub title: String,
     pub objective: String,
     /// The monitored series, if the mission follows a measurement.
@@ -138,8 +154,12 @@ pub struct Finding {
     pub class: String,
     /// Worth a notification.
     pub notable: bool,
-    /// True when every number was recomputed from stored evidence.
+    /// True when at least one number was recomputed from stored evidence and none differed.
     pub verified: bool,
+    /// For the words of a model: every number in them occurs in what its tools returned. That says
+    /// nothing about whether the words are true.
+    #[serde(default)]
+    pub traced: bool,
     /// Record, series and document references.
     pub evidence: Vec<String>,
 }

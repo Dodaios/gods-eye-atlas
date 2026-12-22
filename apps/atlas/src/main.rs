@@ -169,7 +169,7 @@ async fn serve(dir: &Path, addr: SocketAddr, public_url: Option<String>, web_dir
         let (atlas, stopped) = (atlas.clone(), stopped.clone());
         async move { atlas.run(wait(stopped)).await }
     });
-    let router = Server::new(atlas.clone(), mode, web_dir).router(atlas_mcp::http_routes(atlas));
+    let router = Server::new(atlas.clone(), mode, web_dir).service(atlas_mcp::http_routes(atlas));
     let server = tokio::spawn(axum::serve(listener, router).with_graceful_shutdown(wait(stopped)).into_future());
     stop_signal().await;
     tracing::info!("stopping");
@@ -257,9 +257,18 @@ async fn main() -> anyhow::Result<()> {
             if let Ok(l) = &lock {
                 ensure!(l.try_lock().is_ok(), "the server is running; stop it first");
             }
-            let kept = atlas_core::storage::restore(&file, &dir.join("atlas.db"))?;
-            println!("Restored into {}.", dir.display());
-            if let Some(kept) = kept {
+            let r = atlas_core::storage::restore(&file, &dir.join("atlas.db"))?;
+            println!("Restored into {}. Everybody has to sign in again.", dir.display());
+            if r.same_installation {
+                println!("Accounts, approvals and settings that changed since the backup stay as they are now.");
+            }
+            if r.keys_ended > 0 {
+                println!("{} API key(s) ended, because nothing shows that they are still meant to work. Create new ones.", r.keys_ended);
+            }
+            if r.missions_paused > 0 {
+                println!("{} mission(s) are paused until somebody resumes them.", r.missions_paused);
+            }
+            if let Some(kept) = r.kept {
                 println!("The previous database is kept as {}.", kept.display());
             }
         }

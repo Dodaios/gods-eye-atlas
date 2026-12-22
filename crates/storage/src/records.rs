@@ -3,6 +3,7 @@ use atlas_domain::{BBox, Record, RecordStatus, Revision, Timestamp};
 use rusqlite::types::Value as Sql;
 use rusqlite::{OptionalExtension, Transaction, params, params_from_iter};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 /// Filters for records. Empty lists mean "no restriction".
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -175,14 +176,33 @@ impl Db {
         if out.is_empty() { Err(StorageError::NotFound(format!("record {id}"))) } else { Ok(out) }
     }
 
-    /// Earliest moment for which `as_of` can say anything.
-    pub fn knowledge_since(&self) -> Result<Option<Timestamp>> {
-        let t: Option<i64> = self.read().query_row(
-            "SELECT min(t) FROM (SELECT min(known_from) t FROM records UNION ALL SELECT min(known_from) FROM record_revisions)",
-            [],
-            |r| r.get(0),
-        )?;
-        Ok(t.map(ts))
+    /// The moment from which `as_of` can say something about every one of these sources; without a
+    /// list, about any source at all. `None` if nothing was ever stored.
+    pub fn knowledge_since(&self, source_ids: Option<&[String]>) -> Result<Option<Timestamp>> {
+        let (sql, ids) = match source_ids {
+            Some(ids) => (format!("SELECT max(since) FROM record_counts WHERE source_id IN ({})", marks(ids.len())), ids),
+            None => ("SELECT min(since) FROM record_counts".to_owned(), &[][..]),
+        };
+        Ok(self.read().prepare_cached(&sql)?.query_row(params_from_iter(ids), |r| r.get::<_, Option<i64>>(0))?.map(ts))
+    }
+
+    /// Marks everything of a source as withdrawn that a complete new list no longer has.
+    pub fn withdraw_missing(&self, source_id: &str, listed: &HashSet<&str>, now: Timestamp) -> Result<IngestReport> {
+        let gone = {
+            let conn = self.read();
+            let mut st = conn.prepare_cached("SELECT payload FROM records WHERE source_id = ? AND withdrawn = 0")?;
+            let rows = st.query_map([source_id], |r| r.get::<_, String>(0))?;
+            let mut gone = Vec::new();
+            for payload in rows {
+                let r: Record = serde_json::from_str(&payload?)?;
+                if !listed.contains(r.id.as_str()) {
+                    // The provider says nothing more about it, so there is no newer publication time.
+                    gone.push(Record { status: RecordStatus::Withdrawn, retrieved_at: now, published_at: None, ..r });
+                }
+            }
+            gone
+        };
+        self.ingest_records(&gone, now)
     }
 
     /// Permanently removes everything one source delivered.
@@ -204,6 +224,7 @@ impl Db {
         }
         let n = tx.execute(&format!("DELETE FROM records WHERE {condition}"), args)?;
         if let Some(source) = series_of {
+            tx.execute("DELETE FROM record_counts WHERE source_id = ?", [source])?;
             tx.execute("DELETE FROM series WHERE source_id = ?", [source])?;
             tx.execute("DELETE FROM grids WHERE source_id = ?", [source])?;
             tx.execute("DELETE FROM activity WHERE source_id = ? AND stream = 'event'", [source])?;
