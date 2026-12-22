@@ -8,7 +8,7 @@
     "build:public": "tsc --noEmit && vite build --mode public",
     "check": "tsc --noEmit && biome check .",
     "test": "vitest run",
-    "types": "pnpm dlx --package=openapi-typescript@7.13.0 --package=typescript@5.9.3 openapi-typescript ../../target/openapi.json -o src/data/schema.d.ts --root-types --root-types-no-schema-prefix"
+    "types": "pnpm dlx --package=openapi-typescript@7.13.0 --package=typescript@5.9.3 openapi-typescript ../../target/openapi.json -o src/data/schema.d.ts --default-non-nullable=false --root-types --root-types-no-schema-prefix"
   },
   "dependencies": {
     "@dagrejs/dagre": "3.1.5",
@@ -17,6 +17,7 @@
     "@tanstack/react-query": "5.108.9",
     "@xyflow/react": "13.1.0",
     "d3-contour": "4.0.3",
+    "d3-force": "^3.0.1",
     "lucide-react": "1.95.0",
     "maplibre-gl": "6.23.1",
     "openapi-fetch": "0.17.0",
@@ -28,6 +29,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@types/d3-contour": "3.0.6",
+    "@types/d3-force": "^3.0.10",
     "@types/geojson": "7946.0.16",
     "@types/node": "22.19.1",
     "@types/react": "19.3.4",

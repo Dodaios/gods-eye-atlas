@@ -10,6 +10,7 @@ import type { LayerView, RecordView } from "../data/schema";
 import { type Text, useText } from "../i18n";
 import type { DataFeature } from "../map/dataLayers";
 import { Ago, Button, Empty, Facts, Mark, Outside, Problem, State, useNow } from "../ui";
+import { readable } from "./words";
 
 const LISTED = 80;
 
@@ -139,13 +140,8 @@ function FeatureList({ items }: { items: Item[] }) {
   );
 }
 
-const readable = (key: string) => {
-  const words = key
-    .replace(/_/g, " ")
-    .replace(/\bkm\b/, "(km)")
-    .replace(/\bid\b/, "ID");
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
+/** Only connects entries with each other and says nothing to people. */
+const INTERNAL = new Set(["series_id", "observed_series_id", "status_code"]);
 
 /** A value of unknown kind as plain text. It comes from outside, so it is never treated as markup. */
 function plain(value: unknown, text: Text): ReactNode {
@@ -154,7 +150,7 @@ function plain(value: unknown, text: Text): ReactNode {
   if (typeof value === "string") {
     if (/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value)) return text.full(value);
     if (/^https?:\/\//.test(value)) return <Outside href={value}>{new URL(value).hostname}</Outside>;
-    return value;
+    return text.name("value", value, value);
   }
   if (Array.isArray(value)) return value.every((v) => typeof v !== "object") ? value.join(", ") : `${value.length}`;
   return undefined;
@@ -170,8 +166,8 @@ function RecordDetails({ id, loaded }: { id: string; loaded: LoadedLayer[] }) {
   if (!r) return <Problem error={t("record.gone")} />;
   const source = sources?.find((s) => s.id === r.source_id);
   const view = loaded.find((l) => l.view.source_id === r.source_id && l.view.kind === r.kind)?.view;
-  const attributes = Object.entries(r.attributes ?? {}).map(
-    ([k, v]) => [name("attribute", k, readable(k)), plain(v, text)] as [string, ReactNode],
+  const attributes = Object.entries(r.attributes ?? {}).flatMap(([k, v]) =>
+    INTERNAL.has(k) ? [] : [[name("attribute", k, readable(k)), plain(v, text)] as [string, ReactNode]],
   );
   const preview = reader.preview(r);
   return (
@@ -218,7 +214,7 @@ function RecordDetails({ id, loaded }: { id: string; loaded: LoadedLayer[] }) {
             [t("record.published"), r.published_at && full(r.published_at)],
             [t("record.retrieved"), full(r.retrieved_at)],
             [t("record.knownFrom"), full(r.known_from)],
-            [t("record.quality"), r.quality],
+            [t("record.quality"), r.quality && name("value", r.quality, r.quality)],
             [t("record.revision"), String(r.revision)],
             [
               t("record.license"),

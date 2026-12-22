@@ -737,7 +737,8 @@ impl Atlas {
             return Ok(Outcome::Skipped("nothing notable to add".into()));
         }
         let (now, parts) = (self.now(), &s["parts"]);
-        let column = self
+        // Every round has a row of its own: the measurement on top, what follows from it below.
+        let row = self
             .0
             .db
             .board(&m.board_id)?
@@ -745,8 +746,8 @@ impl Atlas {
             .iter()
             .filter(|n| n.id.starts_with(&m.id) && n.id.ends_with("-series") && n.id != format!("{}-{}-series", m.id, m.cycle))
             .count() as f64;
-        let x = column * 330.0;
-        let card = |key: &str, node_type, class, title: String, body: String, y: f64, data: Value, role: &str| BoardNode {
+        let top = row * 620.0;
+        let card = |key: &str, node_type, class, title: String, body: String, [x, y]: [f64; 2], data: Value, role: &str| BoardNode {
             id: format!("{}-{}-{key}", m.id, m.cycle),
             board_id: m.board_id.clone(),
             node_type,
@@ -754,7 +755,7 @@ impl Atlas {
             title,
             body,
             x,
-            y,
+            y: top + y,
             width: None,
             height: None,
             parent_id: None,
@@ -782,8 +783,8 @@ impl Atlas {
                 NodeType::Measurement,
                 EvidenceClass::Observation,
                 format!("{}: {v} {unit}", info["place"].as_str().unwrap_or_default()),
-                format!("Measured {}", latest["at"].as_str().unwrap_or_default()),
-                0.0,
+                format!("Measured {}", spoken(&latest["at"])),
+                [330.0, 0.0],
                 json!({"series_id": m.series_id, "point": latest}),
                 "data",
             );
@@ -795,7 +796,7 @@ impl Atlas {
                     EvidenceClass::Calculation,
                     "Change over 24 hours".into(),
                     text.to_owned(),
-                    200.0,
+                    [0.0, 190.0],
                     parts["time_series"].clone(),
                     "time_series",
                 );
@@ -810,7 +811,7 @@ impl Atlas {
                     ("Local statistical forecast", &f["local_in_24h"], &f["local_mae"]),
                 ] {
                     if let Some(v) = p["value"].as_f64() {
-                        let _ = write!(body, "{name} for {}: {v:.1} {unit}", p["at"].as_str().unwrap_or_default());
+                        let _ = write!(body, "{name} for {}: {v:.1} {unit}", spoken(&p["at"]));
                         if let Some(e) = mae.as_f64() {
                             let _ = write!(body, " (mean error so far {e:.1} {unit})");
                         }
@@ -823,7 +824,7 @@ impl Atlas {
                     EvidenceClass::Calculation,
                     "Next 24 hours".into(),
                     body,
-                    400.0,
+                    [330.0, 190.0],
                     f.clone(),
                     "forecast",
                 );
@@ -860,7 +861,7 @@ impl Atlas {
                 EvidenceClass::Calculation,
                 "Water surface in two satellite scenes".into(),
                 body,
-                600.0,
+                [990.0, 190.0],
                 i.clone(),
                 "image",
             ));
@@ -873,7 +874,7 @@ impl Atlas {
                 EvidenceClass::ModelExplanation,
                 if supported { "Explanation by the model".into() } else { "Explanation by the model (not confirmed)".into() },
                 text.to_owned(),
-                800.0,
+                [660.0, 190.0],
                 json!({"verdict": s["model"]["verdict"], "model": s["model"]["model"]}),
                 "analysis",
             );
@@ -896,15 +897,15 @@ impl Atlas {
                 EvidenceClass::OriginalEvidence,
                 text("title"),
                 format!("{}\n{}", text("excerpt"), text("url")),
-                1000.0 + 180.0 * i as f64,
+                [330.0 * i as f64, 420.0],
                 d.clone(),
                 "web_research",
             ));
         }
         self.0.db.put_board_items(&nodes, &edges, now)?;
-        for e in parts["geospatial"]["new_events"].as_array().into_iter().flatten().take(5) {
+        for (i, e) in parts["geospatial"]["new_events"].as_array().into_iter().flatten().take(5).enumerate() {
             if let Some(id) = e["record_id"].as_str() {
-                self.pin_record(&m.board_id, id, [x - 340.0, 200.0], "agent:geospatial")?;
+                self.pin_record(&m.board_id, id, [-330.0 * (i + 1) as f64, top + 190.0], "agent:geospatial")?;
             }
         }
         Ok(Outcome::Done(json!({"cards": nodes.len(), "connections": edges.len()})))
@@ -1075,4 +1076,10 @@ fn is_notable(parts: &Value) -> bool {
         || parts["forecast"]["outside_previous_range"] == true
         || parts["image"].is_object()
         || parts["geospatial"]["new_events"].as_array().is_some_and(|e| !e.is_empty())
+}
+
+/// A stored time as people write it.
+fn spoken(at: &Value) -> String {
+    let raw = at.as_str().unwrap_or_default();
+    raw.parse::<Timestamp>().map_or_else(|_| raw.to_owned(), |t| t.format("%-d %b %Y, %H:%M UTC").to_string())
 }

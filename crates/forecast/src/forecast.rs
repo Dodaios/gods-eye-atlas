@@ -28,7 +28,8 @@ pub struct LocalForecast {
     pub unit: String,
     /// Every point carries `issued`, `p10` and `p90`.
     pub points: Vec<Point>,
-    /// Errors of the chosen model since `tested_from`, a period that played no part in choosing it.
+    /// Errors of the shown model since `tested_from`. That period cannot win a model its place, only
+    /// cost it: one that did worse than "no change" in it is not shown.
     pub performance: Scores,
     pub tested_from: Timestamp,
     pub candidates: Vec<Candidate>,
@@ -40,7 +41,8 @@ pub struct LocalForecast {
 }
 
 /// Forecasts up to `horizon` after the last measurement with the model that had the smallest mean
-/// absolute error in the validation window. P10 and P90 come from that model's own earlier errors.
+/// absolute error in the validation window. If it has been worse than "no change" since then, the
+/// latest value is kept instead. P10 and P90 come from the model's own earlier errors.
 pub fn forecast(points: &[Point], horizon: Duration, options: ForecastOptions) -> Result<LocalForecast, ForecastError> {
     let s = regularize(points, options.step)?;
     if horizon <= Duration::zero() {
@@ -53,7 +55,11 @@ pub fn forecast(points: &[Point], horizon: Duration, options: ForecastOptions) -
     let error = |c: &Candidate| c.validation.as_ref().map_or(f64::INFINITY, |v| v.overall.mae);
     let to_beat = error(&evaluated[0].0) * (1.0 - MIN_GAIN);
     let better = evaluated.iter().enumerate().filter(|(_, (c, _))| error(c) < to_beat);
-    let chosen = better.min_by(|a, b| error(&a.1.0).total_cmp(&error(&b.1.0))).map_or(0, |(i, _)| i);
+    let best = better.min_by(|a, b| error(&a.1.0).total_cmp(&error(&b.1.0))).map_or(0, |(i, _)| i);
+    // The later test window may only reject the choice. Picking another model by it would make the
+    // errors reported for that window look smaller than they are.
+    let failed = evaluated[best].0.test.as_ref().is_some_and(|t| t.overall.skill.is_some_and(|s| s < 0.0));
+    let chosen = if failed { 0 } else { best };
     let (Candidate { model, test: Some(performance), .. }, Some(latest)) = &evaluated[chosen] else {
         return insufficient("too few measurements in the most recent period to test a forecast");
     };
@@ -79,11 +85,14 @@ pub fn forecast(points: &[Point], horizon: Duration, options: ForecastOptions) -
             .to_owned(),
         "P10 to P90 reflects past errors of this model; situations unlike the tested period can lead to larger errors.".to_owned(),
     ];
-    if chosen == 0 {
+    if failed {
+        let name = &evaluated[best].0.model.id;
+        limitations.push(format!(
+            "The best model of the earlier period (`{name}`) has since been worse than assuming that the latest value stays as it is, so that is what is shown."
+        ));
+    } else if chosen == 0 {
         limitations
             .push("No model was clearly better than assuming that the latest value stays as it is, so that is what is shown.".into());
-    } else if performance.overall.skill.is_some_and(|s| s <= 0.0) {
-        limitations.push("In the test period this model was not better than assuming that the latest value stays as it is.".into());
     }
     if let Some(c) = performance.overall.coverage.filter(|c| !(0.7..=0.9).contains(c)) {
         limitations.push(format!("In the test period {:.0} % of the measurements were inside P10 to P90 instead of 80 %.", 100.0 * c));

@@ -208,7 +208,11 @@ fn number(n: &Number, item: &Value) -> Result<Option<f64>, String> {
 }
 
 fn time(t: &TimeField, item: &Value) -> Result<Option<Timestamp>, String> {
-    let raw = match item.pointer(&t.from) {
+    let found = match &t.from {
+        Field::Pointer(p) => item.pointer(p),
+        Field::Constant { value } => Some(&Value::String(value.clone())),
+    };
+    let raw = match found {
         None | Some(Value::Null) => return Ok(None),
         Some(Value::String(s)) if s.trim().is_empty() => return Ok(None),
         Some(Value::String(s)) => s.trim().to_owned(),

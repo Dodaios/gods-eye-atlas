@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/domain", "crates/connector", "crates/storage", "crates/forecast", "crates/ai", "crates/core", "crates/api", "apps/atlas", "apps/mcp", "examples/standalone-connector", "connectors/usgs-earthquakes", "connectors/pegelonline", "connectors/avinor", "connectors/dwd-uvi", "connectors/noaa-gfs", "connectors/sentinel2", "connectors/generic"]
+members = ["crates/domain", "crates/connector", "crates/storage", "crates/forecast", "crates/ai", "crates/core", "crates/api", "apps/atlas", "apps/mcp", "tests/lab", "examples/standalone-connector", "connectors/usgs-earthquakes", "connectors/pegelonline", "connectors/avinor", "connectors/dwd-uvi", "connectors/noaa-gfs", "connectors/sentinel2", "connectors/generic"]
 exclude = ["apps/desktop/src-tauri"]
 
 [workspace.package]

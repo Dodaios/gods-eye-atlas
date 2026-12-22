@@ -1081,22 +1081,76 @@ export interface components {
             source_id?: string | null;
             stream: components["schemas"]["Stream"];
         };
+        /** @description Why a model could not be used. Messages never contain an API key. */
+        AiError: {
+            /** @constant */
+            code: "offline";
+        } | {
+            /** @constant */
+            code: "external_not_allowed";
+            detail: string;
+        } | {
+            /** @constant */
+            code: "billable_not_allowed";
+            detail: string;
+        } | {
+            /** @constant */
+            code: "remote_model";
+            detail: string;
+        } | {
+            /** @constant */
+            code: "cancelled";
+        } | {
+            /** @constant */
+            code: "timeout";
+        } | {
+            /** @constant */
+            code: "network";
+            detail: string;
+        } | {
+            /** @constant */
+            code: "rate_limited";
+            detail: {
+                /** Format: uint64 */
+                retry_after_seconds?: number | null;
+            };
+        } | {
+            /** @constant */
+            code: "http";
+            detail: {
+                message: string;
+                /** Format: uint16 */
+                status: number;
+            };
+        } | {
+            /** @constant */
+            code: "model";
+            detail: string;
+        } | {
+            /** @constant */
+            code: "protocol";
+            detail: string;
+        } | {
+            /** @constant */
+            code: "config";
+            detail: string;
+        };
         AiSettings: {
             /**
              * @description Allows services that may cost money. Off unless the operator switches it on.
              * @default false
              */
-            allow_billable: boolean;
+            allow_billable?: boolean;
             /**
              * @description Allows sending data to third parties at all. Source policies still apply.
              * @default false
              */
-            allow_external: boolean;
+            allow_external?: boolean;
             /**
              * @description `<provider>/<model>`
              * @default null
              */
-            default_model: string | null;
+            default_model?: string | null;
             /**
              * @default [
              *       {
@@ -1119,13 +1173,27 @@ export interface components {
              *       }
              *     ]
              */
-            providers: components["schemas"]["ProviderSettings"][];
+            providers?: components["schemas"]["ProviderSettings"][];
         };
         AiView: {
             allow_billable: boolean;
             allow_external: boolean;
             default_model?: string | null;
             providers: components["schemas"]["ProviderStatus"][];
+        };
+        /** @description An answer together with the id under which it can be pinned. */
+        Answer: {
+            /** @description The model's words. Show links from [`Evidence::sources`], never ones from this text. */
+            answer: string;
+            evidence: components["schemas"]["Evidence"][];
+            id: string;
+            model: string;
+            processing: components["schemas"]["Processing"];
+            question: string;
+            steps: components["schemas"]["Step"][];
+            stop_reason: components["schemas"]["StopReason"];
+            usage: components["schemas"]["Usage"];
+            verification: components["schemas"]["Verification"];
         };
         ApiAccess: {
             /** Format: date-time */
@@ -1161,22 +1229,22 @@ export interface components {
         };
         Ask: {
             /** @default null */
-            board_id: string | null;
+            board_id?: string | null;
             /**
              * @description What the person is looking at, such as the selected record.
              * @default null
              */
-            context: string | null;
+            context?: string | null;
             /**
              * @description Language of the answer, such as `English` or `Deutsch`.
              * @default null
              */
-            language: string | null;
+            language?: string | null;
             /**
              * @description `<provider>/<model>`; the default model if left out.
              * @default null
              */
-            model: string | null;
+            model?: string | null;
             question: string;
         };
         Attribution: {
@@ -1213,7 +1281,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             /** @default  */
-            description: string;
+            description?: string;
             id: string;
             title: string;
             /** Format: date-time */
@@ -1239,7 +1307,7 @@ export interface components {
         BoardNode: {
             board_id: string;
             /** @default  */
-            body: string;
+            body?: string;
             class: components["schemas"]["EvidenceClass"];
             /** Format: date-time */
             created_at: string;
@@ -1249,7 +1317,7 @@ export interface components {
              * @description Inputs and result of a calculation, or other structured content.
              * @default null
              */
-            data: unknown;
+            data?: unknown;
             /** Format: double */
             height?: number | null;
             id: string;
@@ -1280,17 +1348,17 @@ export interface components {
         /** @description One set of changes, applied together. Undo sends the reverse set. */
         BoardPatch: {
             /** @default [] */
-            delete_edges: string[];
+            delete_edges?: string[];
             /** @default [] */
-            delete_nodes: string[];
+            delete_nodes?: string[];
             /** @default [] */
-            edges: components["schemas"]["BoardEdge"][];
+            edges?: components["schemas"]["BoardEdge"][];
             /** @default [] */
-            nodes: components["schemas"]["BoardNode"][];
+            nodes?: components["schemas"]["BoardNode"][];
         };
         BoardText: {
             /** @default  */
-            description: string;
+            description?: string;
             title: string;
         };
         BoardView: {
@@ -1303,27 +1371,27 @@ export interface components {
              * Format: uint32
              * @default 0
              */
-            documents: number;
+            documents?: number;
             /**
              * Format: uint64
              * @default 0
              */
-            download_bytes: number;
+            download_bytes?: number;
             /**
              * Format: uint32
              * @default 0
              */
-            image_previews: number;
+            image_previews?: number;
             /**
              * Format: uint32
              * @default 0
              */
-            model_calls: number;
+            model_calls?: number;
             /**
              * Format: uint32
              * @default 0
              */
-            searches: number;
+            searches?: number;
         };
         /** @description One model with its errors in both windows. `null` scores mean that the history is too short for it. */
         Candidate: {
@@ -1455,6 +1523,53 @@ export interface components {
              * @description Ignored: without an issue time nobody can tell whether it was a prediction.
              */
             without_issue_time: number;
+        };
+        /** @description What a live activity display can show. The model's hidden reasoning is not part of it. */
+        Event: {
+            /** Format: uint32 */
+            call: number;
+            /** @constant */
+            event: "model_call_started";
+        } | {
+            /** @constant */
+            event: "delta";
+            text: string;
+        } | {
+            /** Format: uint32 */
+            call: number;
+            /** Format: uint64 */
+            duration_ms: number;
+            /** @constant */
+            event: "model_call_finished";
+            /** Format: uint32 */
+            tool_calls: number;
+            usage: components["schemas"]["Usage"];
+        } | {
+            args: unknown;
+            /** @constant */
+            event: "tool_call_started";
+            tool: string;
+        } | {
+            /** Format: uint64 */
+            duration_ms: number;
+            error?: string | null;
+            /** @constant */
+            event: "tool_call_finished";
+            evidence_id?: string | null;
+            tool: string;
+        } | {
+            /** @constant */
+            event: "correction_requested";
+            verification: components["schemas"]["Verification"];
+        };
+        /** @description One tool result exactly as the model saw it, under the number the answer cites. */
+        Evidence: {
+            args: unknown;
+            data: unknown;
+            id: string;
+            sources: components["schemas"]["SourceRef"][];
+            tool: string;
+            truncated: boolean;
         };
         /**
          * @description How a card came to be known. The distinction is shown on every card and never inferred from
@@ -1642,7 +1757,7 @@ export interface components {
              * @description Default time window in hours for events; `null` shows whatever is currently valid.
              * @default null
              */
-            window_hours: number | null;
+            window_hours?: number | null;
         };
         LayerStyle: {
             /** @description Accent colour as `#rrggbb`. */
@@ -1651,7 +1766,7 @@ export interface components {
              * @description `[value, colour]` pairs; empty means the accent colour.
              * @default []
              */
-            color_by_value: [
+            color_by_value?: [
                 number,
                 string
             ][];
@@ -1659,7 +1774,7 @@ export interface components {
              * @description `[value, radius in px]` pairs; empty means a fixed size.
              * @default []
              */
-            radius_by_value: number[][];
+            radius_by_value?: number[][];
             /** @description One of the map's marker shapes: `circle`, `ring`, `diamond`, `square`, `triangle`, `bar`, `plane`. */
             shape: string;
         };
@@ -1684,7 +1799,7 @@ export interface components {
              * @description Default time window in hours for events; `null` shows whatever is currently valid.
              * @default null
              */
-            window_hours: number | null;
+            window_hours?: number | null;
         };
         License: {
             /** @description The exact text the provider requires next to the data. */
@@ -1794,14 +1909,14 @@ export interface components {
             /** @description May the mission use external research services when the network is on? */
             allow_research: boolean;
             /** @default null */
-            area: components["schemas"]["BBox"] | null;
+            area?: components["schemas"]["BBox"] | null;
             board_id: string;
             budget: components["schemas"]["MissionBudget"];
             /**
              * @description What the previous cycle saw; unchanged inputs skip the analysis.
              * @default null
              */
-            checkpoint: unknown;
+            checkpoint?: unknown;
             /** Format: date-time */
             created_at: string;
             /** Format: uint32 */
@@ -1815,24 +1930,24 @@ export interface components {
              * @description `<provider>/<model>`; without one the mission works with its deterministic agents only.
              * @default null
              */
-            model: string | null;
+            model?: string | null;
             /**
              * Format: date-time
              * @default null
              */
-            next_run_at: string | null;
+            next_run_at?: string | null;
             objective: string;
             /**
              * @description The monitored series, if the mission follows a measurement.
              * @default null
              */
-            series_id: string | null;
+            series_id?: string | null;
             source_ids: string[];
             /** Format: date-time */
             starts_at: string;
             state: components["schemas"]["MissionState"];
             /** @default null */
-            state_reason: string | null;
+            state_reason?: string | null;
             title: string;
             /** Format: date-time */
             updated_at: string;
@@ -1845,7 +1960,7 @@ export interface components {
              *       "searches": 0
              *     }
              */
-            used: components["schemas"]["BudgetUsed"];
+            used?: components["schemas"]["BudgetUsed"];
         };
         /** @description Upper limits set by the operator. Agents can spend a budget but have no way to raise it. */
         MissionBudget: {
@@ -1853,43 +1968,43 @@ export interface components {
              * Format: uint32
              * @default 48
              */
-            documents: number;
+            documents?: number;
             /**
              * Format: uint64
              * @default 52428800
              */
-            download_bytes: number;
+            download_bytes?: number;
             /**
              * Format: uint32
              * @description External billable spending in euro cents. Nothing in the application can spend money, so
              *     any value above zero is refused.
              * @default 0
              */
-            external_cost_cents: number;
+            external_cost_cents?: number;
             /**
              * Format: uint32
              * @default 6
              */
-            image_previews: number;
+            image_previews?: number;
             /**
              * Format: uint32
              * @default 60
              */
-            model_calls: number;
+            model_calls?: number;
             /**
              * Format: uint32
              * @default 24
              */
-            searches: number;
+            searches?: number;
         };
         MissionDraft: {
             /** @default false */
-            allow_research: boolean;
+            allow_research?: boolean;
             /**
              * @description Events and satellite scenes in this area are taken into account.
              * @default null
              */
-            area: components["schemas"]["BBox"] | null;
+            area?: components["schemas"]["BBox"] | null;
             /**
              * @default {
              *       "documents": 48,
@@ -1900,34 +2015,34 @@ export interface components {
              *       "searches": 24
              *     }
              */
-            budget: components["schemas"]["MissionBudget"];
+            budget?: components["schemas"]["MissionBudget"];
             /**
              * Format: uint32
              * @default 72
              */
-            duration_hours: number;
+            duration_hours?: number;
             /**
              * Format: uint64
              * @default 3600
              */
-            interval_secs: number;
+            interval_secs?: number;
             /** @default null */
-            model: string | null;
+            model?: string | null;
             /** @default  */
-            objective: string;
+            objective?: string;
             /**
              * @description The measured series to follow.
              * @default null
              */
-            series_id: string | null;
+            series_id?: string | null;
             /** @default [] */
-            source_ids: string[];
+            source_ids?: string[];
             /**
              * Format: date-time
              * @description `null` starts at once.
              * @default null
              */
-            starts_at: string | null;
+            starts_at?: string | null;
             title: string;
         };
         MissionState: ("QUEUED" | "RUNNING" | "PAUSED" | "CANCELLED" | "COMPLETED" | "FAILED") | "WAITING" | "BLOCKED";
@@ -1935,17 +2050,17 @@ export interface components {
             /** Format: uint32 */
             cycle: number;
             /** @default null */
-            error: string | null;
+            error?: string | null;
             /**
              * Format: date-time
              * @default null
              */
-            finished_at: string | null;
+            finished_at?: string | null;
             /** @description Unique within a cycle; a finished step is never executed twice. */
             key: string;
             mission_id: string;
             /** @default null */
-            output: unknown;
+            output?: unknown;
             role: string;
             /** Format: date-time */
             started_at: string;
@@ -1982,19 +2097,19 @@ export interface components {
              * @description Days until the key expires; `null` never expires.
              * @default null
              */
-            expires_in_days: number | null;
+            expires_in_days?: number | null;
             name: string;
             /**
              * Format: uint32
              * @default 60
              */
-            requests_per_minute: number;
+            requests_per_minute?: number;
             scopes: components["schemas"]["Scope"][];
             /**
              * @description Sources this key may read; an empty list grants none.
              * @default []
              */
-            source_ids: string[];
+            source_ids?: string[];
         };
         NewUser: {
             name: string;
@@ -2006,7 +2121,7 @@ export interface components {
         NodeView: {
             board_id: string;
             /** @default  */
-            body: string;
+            body?: string;
             class: components["schemas"]["EvidenceClass"];
             /** Format: date-time */
             created_at: string;
@@ -2016,7 +2131,7 @@ export interface components {
              * @description Inputs and result of a calculation, or other structured content.
              * @default null
              */
-            data: unknown;
+            data?: unknown;
             /** Format: double */
             height?: number | null;
             id: string;
@@ -2157,7 +2272,7 @@ export interface components {
              * @description The operator states that using this external service costs nothing.
              * @default false
              */
-            free_of_charge: boolean;
+            free_of_charge?: boolean;
             id: string;
             kind: components["schemas"]["ProviderKind"];
             name: string;
@@ -2165,12 +2280,12 @@ export interface components {
              * @description The operator runs this server; data sent there does not leave their control.
              * @default false
              */
-            operator_controlled: boolean;
+            operator_controlled?: boolean;
             /**
              * @description Name of the stored credential; never the credential itself.
              * @default null
              */
-            secret: string | null;
+            secret?: string | null;
         };
         ProviderStatus: {
             available: boolean;
@@ -2181,7 +2296,7 @@ export interface components {
              * @description The operator states that using this external service costs nothing.
              * @default false
              */
-            free_of_charge: boolean;
+            free_of_charge?: boolean;
             id: string;
             kind: components["schemas"]["ProviderKind"];
             models: components["schemas"]["ModelInfo2"][];
@@ -2190,7 +2305,7 @@ export interface components {
              * @description The operator runs this server; data sent there does not leave their control.
              * @default false
              */
-            operator_controlled: boolean;
+            operator_controlled?: boolean;
             /** @description Why it cannot be used right now. */
             problem?: string | null;
             processing?: components["schemas"]["Processing"] | null;
@@ -2198,7 +2313,7 @@ export interface components {
              * @description Name of the stored credential; never the credential itself.
              * @default null
              */
-            secret: string | null;
+            secret?: string | null;
         };
         /** @description One publicly reported fact with its place, time, value, unit and origin. */
         Record: {
@@ -2206,7 +2321,7 @@ export interface components {
              * @description Source-specific fields, named as documented by the connector.
              * @default {}
              */
-            attributes: {
+            attributes?: {
                 [key: string]: unknown;
             };
             /**
@@ -2234,7 +2349,7 @@ export interface components {
             /** @description The identifier the provider uses. */
             source_key: string;
             /** @default active */
-            status: components["schemas"]["RecordStatus"];
+            status?: components["schemas"]["RecordStatus"];
             summary?: string | null;
             title: string;
             /**
@@ -2268,7 +2383,7 @@ export interface components {
              * @description Source-specific fields, named as documented by the connector.
              * @default {}
              */
-            attributes: {
+            attributes?: {
                 [key: string]: unknown;
             };
             /**
@@ -2303,7 +2418,7 @@ export interface components {
             /** @description The identifier the provider uses. */
             source_key: string;
             /** @default active */
-            status: components["schemas"]["RecordStatus"];
+            status?: components["schemas"]["RecordStatus"];
             summary?: string | null;
             title: string;
             /**
@@ -2359,12 +2474,12 @@ export interface components {
              * @description Address of a MediaWiki REST API. The default is the English Wikipedia (CC BY-SA 4.0).
              * @default https://en.wikipedia.org/w/rest.php/v1
              */
-            base_url: string;
+            base_url?: string;
             /**
              * @description Off until the operator switches it on; a mission additionally needs its own permission.
              * @default false
              */
-            enabled: boolean;
+            enabled?: boolean;
         };
         /** @description A record as it was known during `known_from..known_to`. */
         Revision: {
@@ -2372,7 +2487,7 @@ export interface components {
              * @description Fields that changed against the previous revision.
              * @default []
              */
-            changed: string[];
+            changed?: string[];
             /**
              * Format: date-time
              * @description When this installation first learned of this revision.
@@ -2435,6 +2550,17 @@ export interface components {
             name: string;
             password: string;
         };
+        /** @description Where a part of a result comes from, for the reader to check. */
+        SourceRef: {
+            attribution?: string | null;
+            /** Format: date-time */
+            observed_at?: string | null;
+            /** Format: date-time */
+            retrieved_at?: string | null;
+            source_id: string;
+            title: string;
+            url?: string | null;
+        };
         SourceState: ("DELAYED" | "STALE" | "NO_COVERAGE" | "DISABLED" | "SIMULATED") | "LIVE" | "CURRENT" | "OFFLINE" | "UNAVAILABLE" | "PENDING";
         SourceStatus: {
             /** Format: uint32 */
@@ -2478,7 +2604,7 @@ export interface components {
             id: string;
             kinds: string[];
             /** @default [] */
-            known_limitations: string[];
+            known_limitations?: string[];
             layers: components["schemas"]["LayerSpec"][];
             license: components["schemas"]["License"];
             lifecycle: components["schemas"]["Lifecycle"];
@@ -2495,7 +2621,7 @@ export interface components {
              * @description True for demonstration data. It is labelled SIMULATED everywhere and never published.
              * @default false
              */
-            simulated: boolean;
+            simulated?: boolean;
             status: components["schemas"]["SourceStatus"];
             /**
              * Format: uint64
@@ -2504,7 +2630,55 @@ export interface components {
             update_interval_secs: number;
             version: string;
         };
+        Step: {
+            args?: unknown;
+            /** Format: uint64 */
+            duration_ms: number;
+            error?: string | null;
+            evidence_id?: string | null;
+            kind: components["schemas"]["StepKind"];
+            tool?: string | null;
+            usage?: components["schemas"]["Usage"] | null;
+        };
+        /** @enum {string} */
+        StepKind: "model" | "tool";
         StepStatus: ("running" | "done" | "skipped" | "failed") | "interrupted";
+        /**
+         * @description Why the run ended. With a limit there is still an answer if the model could give one from the
+         *     evidence collected until then.
+         */
+        StopReason: {
+            /** @constant */
+            reason: "answered";
+        } | {
+            /** @constant */
+            reason: "model_call_limit";
+        } | {
+            /** @constant */
+            reason: "tool_call_limit";
+        } | {
+            /** @constant */
+            reason: "time_limit";
+        } | {
+            /** @constant */
+            reason: "context_limit";
+        } | {
+            /** @constant */
+            reason: "invalid_tool_calls";
+        } | {
+            /** @constant */
+            reason: "output_limit";
+        } | {
+            /** @constant */
+            reason: "refused";
+        } | {
+            /** @constant */
+            reason: "cancelled";
+        } | {
+            error: components["schemas"]["AiError"];
+            /** @constant */
+            reason: "failed";
+        };
         Stream: ("research" | "agent" | "system") | "event";
         Switch: {
             enabled: boolean;
@@ -2523,12 +2697,28 @@ export interface components {
             /** @description More was found than is returned. */
             truncated: boolean;
         };
+        Usage: {
+            /** Format: uint64 */
+            input_tokens: number;
+            /** Format: uint64 */
+            output_tokens: number;
+        };
         User: {
             /** Format: date-time */
             created_at: string;
             id: string;
             name: string;
             role: components["schemas"]["Role"];
+        };
+        Verdict: "supported" | "uncited" | "unknown_citations" | "unsupported_numbers" | "no_evidence";
+        Verification: {
+            cited: string[];
+            /** @description Values that come from the question or the application's context and not from a result. */
+            given_numbers: string[];
+            uncited_claim_numbers: string[];
+            unknown_citations: string[];
+            unsupported_numbers: string[];
+            verdict: components["schemas"]["Verdict"];
         };
         WaterView: {
             /** Format: date-time */
@@ -2601,8 +2791,10 @@ export interface components {
     pathItems: never;
 }
 export type Activity = components['schemas']['Activity'];
+export type AiError = components['schemas']['AiError'];
 export type AiSettings = components['schemas']['AiSettings'];
 export type AiView = components['schemas']['AiView'];
+export type Answer = components['schemas']['Answer'];
 export type ApiAccess = components['schemas']['ApiAccess'];
 export type ApiKey = components['schemas']['ApiKey'];
 export type Ask = components['schemas']['Ask'];
@@ -2628,6 +2820,8 @@ export type DataPolicy = components['schemas']['DataPolicy'];
 export type Deleted = components['schemas']['Deleted'];
 export type Digest = components['schemas']['Digest'];
 export type Evaluation = components['schemas']['Evaluation'];
+export type Event = components['schemas']['Event'];
+export type Evidence = components['schemas']['Evidence'];
 export type EvidenceClass = components['schemas']['EvidenceClass'];
 export type EvidenceStatus = components['schemas']['EvidenceStatus'];
 export type ExportFormat = components['schemas']['ExportFormat'];
@@ -2700,16 +2894,23 @@ export type SeriesKind = components['schemas']['SeriesKind'];
 export type SeriesView = components['schemas']['SeriesView'];
 export type Settings = components['schemas']['Settings'];
 export type SignIn = components['schemas']['SignIn'];
+export type SourceRef = components['schemas']['SourceRef'];
 export type SourceState = components['schemas']['SourceState'];
 export type SourceStatus = components['schemas']['SourceStatus'];
 export type SourceView = components['schemas']['SourceView'];
+export type Step = components['schemas']['Step'];
+export type StepKind = components['schemas']['StepKind'];
 export type StepStatus = components['schemas']['StepStatus'];
+export type StopReason = components['schemas']['StopReason'];
 export type Stream = components['schemas']['Stream'];
 export type Switch = components['schemas']['Switch'];
 export type TimeBasis = components['schemas']['TimeBasis'];
 export type ToolInfo = components['schemas']['ToolInfo'];
 export type ToolResult = components['schemas']['ToolResult'];
+export type Usage = components['schemas']['Usage'];
 export type User = components['schemas']['User'];
+export type Verdict = components['schemas']['Verdict'];
+export type Verification = components['schemas']['Verification'];
 export type WaterView = components['schemas']['WaterView'];
 export type WeatherValue = components['schemas']['WeatherValue'];
 export type Who = components['schemas']['Who'];

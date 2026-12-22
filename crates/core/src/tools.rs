@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ToolInfo {
@@ -91,7 +91,7 @@ impl Registry {
         r.add("get_environmental_events", "Environmental events", "Natural events such as storms, wildfires and volcanoes, if such a source is connected.", environmental_events);
         r.add("list_satellite_scenes", "Satellite scenes", "Lists available satellite images with date, cloud cover and preview address.", satellite_scenes);
         r.add("compare_measurements", "Compare two records", "Calculates the difference between the same field of two stored records, for example `depth_km` of two earthquakes.", compare);
-        r.add("list_time_series", "Time series", "Lists stored time series (measurements and official forecasts) with their ids.", list_series);
+        r.add("list_time_series", "Time series", "Stored time series (measurements and official forecasts): an overview, or with a place their ids.", list_series);
         r.add("analyze_time_series", "Analyse a time series", "Range, latest value and an assessment of the most recent change of one stored time series.", analyze_series);
         r.add("get_historical_events", "State at an earlier time", "Records as they were known at an earlier time. Says so if only the order of events can be shown.", historical);
         r.add("search_records", "Search", "Full-text and filtered search over all stored records.", search);
@@ -310,6 +310,12 @@ struct SearchArg {
     min_value: Option<f64>,
     #[schemars(range(min = 1, max = 50))]
     limit: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PlaceFilterArg {
+    /// Part of the name of a place, for example `Kaub`.
+    place: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -580,6 +586,11 @@ fn thin(points: &[Point], n: usize) -> Vec<Point> {
     out
 }
 
+/// Two decimals: more would be noise of a calculation, and every digit costs a model time.
+fn tidy(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
+}
+
 fn water_level(a: &Atlas, v: &Viewer, q: StationArg) -> Result<ToolResult> {
     // Every gauge has a record; only watched ones also have a stored series.
     match station(a, v, SeriesKind::Observation, &q.station) {
@@ -588,7 +599,7 @@ fn water_level(a: &Atlas, v: &Viewer, q: StationArg) -> Result<ToolResult> {
             let p = a.series(v, &s.id, &PointQuery { from: Some(from), ..Default::default() })?.points;
             let last = p.last().copied();
             let data = json!({"station": s.place, "unit": s.unit, "series_id": s.id, "latest": last.map(|p| json!({"time": p.at, "value": p.value})),
-                "values": thin(&p, 24).iter().map(|p| json!([p.at, p.value])).collect::<Vec<_>>(),
+                "values": thin(&p, 12).iter().map(|p| json!([p.at, tidy(p.value)])).collect::<Vec<_>>(),
                 "note": "Height above the station's own zero point, not the depth of the river."});
             result(data, series_source(a, &s, last.map(|p| p.at)), false)
         }
@@ -616,7 +627,7 @@ fn water_level(a: &Atlas, v: &Viewer, q: StationArg) -> Result<ToolResult> {
 fn water_forecast(a: &Atlas, v: &Viewer, q: StationArg) -> Result<ToolResult> {
     let s = station(a, v, SeriesKind::Observation, &q.station)?;
     let f = a.forecast(v, &s.id, q.hours.unwrap_or(24), None)?;
-    let row = |p: &Point| json!({"time": p.at, "value": p.value, "p10": p.p10, "p90": p.p90});
+    let row = |p: &Point| json!({"time": p.at, "value": tidy(p.value), "p10": p.p10.map(tidy), "p90": p.p90.map(tidy)});
     let official = f.official.first();
     let mut sources = series_source(a, &s, f.observed.points.last().map(|p| p.at));
     if let Some(o) = official {
@@ -624,8 +635,8 @@ fn water_forecast(a: &Atlas, v: &Viewer, q: StationArg) -> Result<ToolResult> {
     }
     let data = json!({
         "station": s.place, "unit": s.unit,
-        "official_forecast": official.map(|o| json!({"issued": o.points.first().and_then(|p| p.issued), "values": thin(&o.points, 16).iter().map(row).collect::<Vec<_>>()})),
-        "local_statistical_forecast": f.local.as_ref().map(|l| json!({"model": l.model, "issued": l.issued, "mean_absolute_error": l.performance.overall.mae, "values": thin(&l.points, 12).iter().map(row).collect::<Vec<_>>()})),
+        "official_forecast": official.map(|o| json!({"issued": o.points.first().and_then(|p| p.issued), "values": thin(&o.points, 8).iter().map(row).collect::<Vec<_>>()})),
+        "local_statistical_forecast": f.local.as_ref().map(|l| json!({"model": l.model, "issued": l.issued, "mean_absolute_error": tidy(l.performance.overall.mae), "values": thin(&l.points, 8).iter().map(row).collect::<Vec<_>>()})),
         "local_unavailable": f.local_unavailable,
         "note": "The official forecast comes from the provider. The local one only continues past values and knows nothing about rain or snow."
     });
@@ -698,11 +709,27 @@ fn compare(a: &Atlas, v: &Viewer, q: CompareArg) -> Result<ToolResult> {
     result(serde_json::to_value(c).map_err(|e| AtlasError::Internal(e.to_string()))?, sources, false)
 }
 
-fn list_series(a: &Atlas, v: &Viewer, _: Nothing) -> Result<ToolResult> {
+fn list_series(a: &Atlas, v: &Viewer, q: PlaceFilterArg) -> Result<ToolResult> {
     let all = a.list_series(v)?;
+    if let Some(place) = q.place {
+        let wanted = place.trim().to_lowercase();
+        let hits: Vec<_> = all.iter().filter(|s| s.place.to_lowercase().contains(&wanted)).collect();
+        let rows: Vec<_> = hits
+            .iter()
+            .take(30)
+            .map(|s| json!({"id": s.id, "place": s.place, "metric": s.metric, "unit": s.unit, "kind": s.kind}))
+            .collect();
+        return result(json!({ "series": rows }), vec![], hits.len() > 30);
+    }
+    // Ids are long, so the overview has only names.
+    let mut groups = BTreeMap::<(String, String), Vec<&str>>::new();
+    for s in all.iter().take(200) {
+        let kind = json!(s.kind).as_str().unwrap_or_default().to_owned();
+        groups.entry((format!("{} ({})", s.metric, s.unit), kind)).or_default().push(&s.place);
+    }
     let rows: Vec<_> =
-        all.iter().take(100).map(|s| json!({"id": s.id, "place": s.place, "metric": s.metric, "unit": s.unit, "kind": s.kind})).collect();
-    result(json!({ "series": rows }), vec![], all.len() > 100)
+        groups.into_iter().map(|((metric, kind), places)| json!({"metric": metric, "kind": kind, "places": places})).collect();
+    result(json!({"available": rows, "note": "Name a place to get the ids of its series."}), vec![], all.len() > 200)
 }
 
 fn analyze_series(a: &Atlas, v: &Viewer, q: SeriesArg) -> Result<ToolResult> {

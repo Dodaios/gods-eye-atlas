@@ -140,6 +140,13 @@ pub fn find(query: &str, limit: usize) -> Vec<Place> {
 }
 
 /// Airports by IATA code, for drawing routes.
+/// Every place, the largest first.
+pub fn all() -> Vec<Place> {
+    let mut all: Vec<_> = PLACES.iter().map(|e| e.place.clone()).collect();
+    all.sort_by_key(|p| std::cmp::Reverse(p.population));
+    all
+}
+
 pub fn airport(code: &str) -> Option<Place> {
     PLACES.iter().map(|e| &e.place).find(|p| p.code.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(code))).cloned()
 }

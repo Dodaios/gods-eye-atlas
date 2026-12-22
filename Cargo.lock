@@ -382,6 +382,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "atlas-lab"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "atlas-api",
+ "atlas-connector",
+ "atlas-connector-avinor",
+ "atlas-connector-dwd-uvi",
+ "atlas-connector-noaa-gfs",
+ "atlas-connector-pegelonline",
+ "atlas-connector-usgs",
+ "atlas-core",
+ "atlas-mcp",
+ "axum",
+ "chrono",
+ "clap",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "atlas-mcp"
 version = "0.1.0"
 dependencies = [
@@ -474,6 +496,7 @@ dependencies = [
  "tower",
  "tower-layer",
  "tower-service",
+ "tracing",
 ]
 
 [[package]]
@@ -492,6 +515,7 @@ dependencies = [
  "sync_wrapper",
  "tower-layer",
  "tower-service",
+ "tracing",
 ]
 
 [[package]]
@@ -3025,6 +3049,7 @@ dependencies = [
  "tokio",
  "tower-layer",
  "tower-service",
+ "tracing",
 ]
 
 [[package]]
@@ -3095,6 +3120,7 @@ version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
 dependencies = [
+ "log",
  "pin-project-lite",
  "tracing-attributes",
  "tracing-core",

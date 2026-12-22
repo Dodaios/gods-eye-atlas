@@ -1,14 +1,25 @@
 import { useStore } from "../app/store";
 import { de } from "./de";
 import { en } from "./en";
+import type { workEn } from "./work.en";
 
-export type Key = keyof typeof en;
+export type Key = keyof typeof en | keyof typeof workEn;
 type Values = Record<string, string | number>;
 
 const texts = { en, de };
 
+/** Adds the texts of the private workspaces, which the public website does not contain. */
+export function addTexts(more: Record<keyof typeof texts, Record<string, string>>) {
+  Object.assign(texts.en, more.en);
+  Object.assign(texts.de, more.de);
+}
+
+/** `{n}` is replaced by the value, `{n:entry|entries}` by the word that fits the number. */
 function fill(text: string, values?: Values): string {
-  return values ? text.replace(/\{(\w+)\}/g, (whole, name) => String(values[name] ?? whole)) : text;
+  if (!values) return text;
+  return text
+    .replace(/\{(\w+):([^|}]*)\|([^}]*)\}/g, (_, name, one, many) => (String(values[name]) === "1" ? one : many))
+    .replace(/\{(\w+)\}/g, (whole, name) => String(values[name] ?? whole));
 }
 
 /** The interface texts and number formats of the chosen language. */
@@ -67,7 +78,9 @@ function build(language: "en" | "de") {
       if (size < 90) return relative.format(Math.round(seconds), "second");
       if (size < 90 * 60) return relative.format(Math.round(seconds / 60), "minute");
       if (size < 36 * 3600) return relative.format(Math.round(seconds / 3600), "hour");
-      return relative.format(Math.round(seconds / 86_400), "day");
+      if (size < 60 * 86_400) return relative.format(Math.round(seconds / 86_400), "day");
+      if (size < 700 * 86_400) return relative.format(Math.round(seconds / 2_629_800), "month");
+      return relative.format(Math.round(seconds / 31_557_600), "year");
     },
   };
 }

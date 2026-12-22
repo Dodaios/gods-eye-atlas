@@ -14,7 +14,7 @@ const BINS = 96;
 
 /** Chooses the moment the map shows: the stored past on the left, the reach of the weather model on the right. */
 export function Timeline({ loaded, grids }: { loaded: LoadedLayer[]; grids: Grid[] }) {
-  const { t, day, time, full } = useText();
+  const { t, day, time, full, language } = useText();
   const { at, range, set } = useStore();
   const now = useNow();
   const [playing, setPlaying] = useState(false);
@@ -88,6 +88,13 @@ export function Timeline({ loaded, grids }: { loaded: LoadedLayer[]; grids: Grid
         : t("time.knowledge");
 
   if (past + future === 0) return null;
+  // The full date stands to the left; here the number of the day is enough, except where a month begins.
+  const dayLabel = (d: number) => {
+    const date = new Date(d);
+    if (range <= 24 || date.getDate() === 1) return range <= 24 && date.getHours() !== 0 ? time(d) : day(d);
+    return language === "de" ? `${date.getDate()}.` : String(date.getDate());
+  };
+
   return (
     <section className="timeline" aria-label={t("time.label")}>
       {past > 0 && (
@@ -130,7 +137,7 @@ export function Timeline({ loaded, grids }: { loaded: LoadedLayer[]; grids: Grid
         <div className="track-labels" aria-hidden="true">
           {days.map((d) => (
             <span key={d} style={{ left: `${share((d - now) / MINUTE)}%` }}>
-              {range <= 24 && new Date(d).getHours() !== 0 ? time(d) : day(d)}
+              {dayLabel(d)}
             </span>
           ))}
         </div>

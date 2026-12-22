@@ -29,6 +29,23 @@ pub enum Permission {
     Administer,
 }
 
+impl Permission {
+    /// The scope that gives an API key this right.
+    fn scope(self) -> Scope {
+        match self {
+            Permission::Read => Scope::DataRead,
+            Permission::BoardsRead => Scope::BoardsRead,
+            Permission::BoardsWrite => Scope::BoardsWrite,
+            Permission::MissionsRead => Scope::MissionsRead,
+            Permission::MissionsWrite => Scope::MissionsWrite,
+            Permission::CallTools => Scope::ToolsCall,
+            Permission::UseAi => Scope::AiUse,
+            Permission::Export => Scope::Export,
+            Permission::Administer => Scope::Admin,
+        }
+    }
+}
+
 impl Caller {
     pub fn name(&self) -> String {
         match self {
@@ -59,25 +76,16 @@ impl Caller {
                 Role::Analyst => p != Permission::Administer,
                 Role::Viewer => matches!(p, Permission::Read | Permission::BoardsRead | Permission::MissionsRead),
             },
-            Caller::Key(k) => {
-                let scope = match p {
-                    Permission::Read => Scope::DataRead,
-                    Permission::BoardsRead => Scope::BoardsRead,
-                    Permission::BoardsWrite => Scope::BoardsWrite,
-                    Permission::MissionsRead => Scope::MissionsRead,
-                    Permission::MissionsWrite => Scope::MissionsWrite,
-                    Permission::CallTools => Scope::ToolsCall,
-                    Permission::UseAi => Scope::AiUse,
-                    Permission::Export => Scope::Export,
-                    Permission::Administer => Scope::Admin,
-                };
-                k.scopes.contains(&scope)
-            }
+            Caller::Key(k) => k.scopes.contains(&p.scope()),
         }
     }
 
     pub fn require(&self, p: Permission) -> Result<()> {
-        if self.may(p) { Ok(()) } else { Err(AtlasError::Forbidden(format!("{} lacks the right to {p:?}", self.name()))) }
+        if self.may(p) {
+            return Ok(());
+        }
+        let scope = serde_json::to_value(p.scope()).unwrap_or_default();
+        Err(AtlasError::Forbidden(format!("{} lacks the right `{}`", self.name(), scope.as_str().unwrap_or_default())))
     }
 }
 

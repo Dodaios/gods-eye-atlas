@@ -145,6 +145,37 @@ fn a_daily_pattern_is_repeated() {
     assert!((seasonal.overall.mae - 0.2 * 2.0 / std::f64::consts::PI.sqrt()).abs() < 0.03, "{seasonal:?}");
 }
 
+/// A falling river with a daily rhythm: yesterday's values are too high, the latest value has no rhythm.
+#[test]
+fn a_daily_pattern_on_a_trend_starts_from_the_latest_value() {
+    let mut noise = Noise(7);
+    let river = |i: usize| 200.0 - 0.07 * i as f64 + 3.0 * (std::f64::consts::TAU * i as f64 / 96.0).sin();
+    let values = (0..1440).map(|i| (river(i) + 0.4 * noise.next()).round());
+    let f = hours(&series(HOUR / 4, values), 48).unwrap();
+    assert_eq!(f.model.id, "daily_pattern");
+    assert!((f.points[0].value - river(1440)).abs() < 1.5, "{:?}", f.points[0]);
+    assert!((f.points[95].value - river(1535)).abs() < 2.5, "{:?}", f.points[95]);
+    let test = candidate(&f, "daily_pattern").test.as_ref().unwrap();
+    assert!(test.overall.skill.unwrap() > 0.5 && test.by_lead[1].skill.unwrap() > 0.0, "{test:?}");
+}
+
+#[test]
+fn a_pattern_that_has_ended_is_no_longer_repeated() {
+    // Ten regular days, then the tide is gone and the level drifts on its own.
+    let mut noise = Noise(11);
+    let calm = noise.ar1(24 * 6, 0.99);
+    let wave = |i: usize| 10.0 * (i as f64 / 24.0 * std::f64::consts::TAU).sin();
+    let values = (0..24 * 30).map(|i| if i < 24 * 24 { wave(i) } else { 0.3 * calm[i - 24 * 24] + wave(24 * 24) });
+    let f = hours(&series(HOUR, values), 24).unwrap();
+    let best = f
+        .candidates
+        .iter()
+        .min_by(|a, b| a.validation.as_ref().unwrap().overall.mae.total_cmp(&b.validation.as_ref().unwrap().overall.mae));
+    assert_ne!(best.unwrap().model.id, "persistence");
+    assert_eq!(f.model.id, "persistence");
+    assert!(f.limitations.iter().any(|l| l.contains("has since been worse")), "{:?}", f.limitations);
+}
+
 #[test]
 fn after_a_step_the_new_level_is_expected() {
     let mut noise = Noise(4);
@@ -169,7 +200,7 @@ fn the_result_states_where_it_comes_from() {
     assert_eq!((f.issued, f.data_available_until, f.step_secs, f.unit.as_str()), (at(299 * HOUR), at(299 * HOUR), HOUR, "cm"));
     assert_eq!((f.points.len(), f.points[0].at, f.points[0].issued), (12, at(300 * HOUR), Some(at(299 * HOUR))));
     assert_eq!((f.n_observations, f.filled_share, f.tested_from), (300, 0.0, at(240 * HOUR)));
-    assert_eq!(f.candidates.len(), 7);
+    assert_eq!(f.candidates.len(), 8);
     assert!(f.candidates.iter().all(|c| c.validation.is_some() && c.test.is_some()));
     assert!(schemars::schema_for!(LocalForecast).get("properties").is_some());
 }

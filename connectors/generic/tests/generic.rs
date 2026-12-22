@@ -108,6 +108,22 @@ fn a_geojson_file_keeps_its_shapes_and_stays_private() {
 }
 
 #[test]
+fn data_without_times_gets_the_stated_one() {
+    let m: Manifest = serde_json::from_value(json!({
+        "id": "city-parks", "name": "City parks", "provider": "Imported file",
+        "license": {"name": "Own data", "attribution": "Own data"},
+        "format": "csv", "kind": "custom",
+        "mapping": {"key": "/name", "title": "/name", "longitude": "/lon", "latitude": "/lat", "time": {"from": {"const": "2026-12-22"}}},
+        "layer": {"title": "City parks", "style": {"color": "#c9b458", "shape": "diamond"}}
+    }))
+    .unwrap();
+    m.validate().unwrap();
+    let batch = parse(&m, b"name;lat;lon\nPark A;50.1;8.6\nPark B;50.2;8.7\n", now()).unwrap();
+    assert_eq!(batch.records.len(), 2);
+    assert!(batch.records.iter().all(|r| r.event_time.to_rfc3339() == "2026-12-22T00:00:00+00:00"));
+}
+
+#[test]
 fn faulty_entries_are_reported_and_faulty_documents_refused() {
     let m = weather(json!({}));
     let ok = json!({"id": 1, "name": "x", "lon": 1, "lat": 2, "t": "2026-12-22", "temp_c": 1});

@@ -108,6 +108,7 @@ impl Toolbox {
             jsonschema::validator_for(&t.input_schema).map_err(|e| AiError::Config(format!("input schema of {}: {e}", t.name)))
         };
         let validators = specs.iter().map(compile).collect::<Result<_, _>>()?;
+        let specs = specs.into_iter().map(|t| ToolSpec { input_schema: brief(t.input_schema), ..t }).collect();
         Ok(Toolbox { specs, validators })
     }
 
@@ -128,6 +129,35 @@ impl Toolbox {
             .collect();
         if problems.is_empty() { Ok(()) } else { Err(ToolError::InvalidArguments(problems.join("; "))) }
     }
+}
+
+/// The schema as a model reads it, without what only a program needs. A model on this machine reads
+/// some forty tokens per second, and arguments are checked against the full schema anyway.
+fn brief(mut schema: Value) -> Value {
+    match &mut schema {
+        Value::Object(o) => {
+            o.retain(|k, v| {
+                !matches!(
+                    (k.as_str(), &*v),
+                    ("format" | "$schema" | "title", Value::String(_)) | ("additionalProperties", Value::Bool(false))
+                )
+            });
+            for key in ["type", "enum"] {
+                if let Some(Value::Array(options)) = o.get_mut(key) {
+                    options.retain(|v| !v.is_null() && v != "null");
+                    if key == "type" && options.len() == 1 {
+                        o[key] = options.remove(0);
+                    }
+                }
+            }
+            for v in o.values_mut() {
+                *v = brief(v.take());
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|v| *v = brief(v.take())),
+        _ => {}
+    }
+    schema
 }
 
 /// Small models sometimes write a tool call as plain text. It counts if the text is nothing but
@@ -256,5 +286,31 @@ mod tests {
         assert_eq!(text.matches("</data>").count(), 1);
         let inner = text.split("<data>\n").nth(1).unwrap().split("\n</data>").next().unwrap();
         assert_eq!(serde_json::from_str::<Value>(inner).unwrap(), data);
+    }
+
+    #[test]
+    fn the_model_reads_a_short_schema_and_the_full_one_is_enforced() {
+        let full = json!({
+            "type": "object", "additionalProperties": false,
+            "properties": {
+                "limit": {"type": ["integer", "null"], "format": "uint", "minimum": 1, "maximum": 50},
+                "order": {"type": ["string", "null"], "enum": ["newest", "strongest", null]},
+                "title": {"type": "string", "description": "A property that is called title."}
+            }
+        });
+        let spec = ToolSpec { name: "find".into(), description: "Finds.".into(), input_schema: full, output_schema: None };
+        let tools = Toolbox::new(vec![spec]).unwrap();
+        let shown = json!({
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+                "order": {"type": "string", "enum": ["newest", "strongest"]},
+                "title": {"type": "string", "description": "A property that is called title."}
+            }
+        });
+        assert_eq!(tools.specs[0].input_schema, shown);
+        assert!(tools.check("find", &json!({"limit": null, "order": "newest"})).is_ok());
+        assert!(tools.check("find", &json!({"limit": 51})).is_err());
+        assert!(tools.check("find", &json!({"colour": "red"})).is_err());
     }
 }

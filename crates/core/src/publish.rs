@@ -81,6 +81,7 @@ impl Atlas {
                 &self.grid(&viewer, &g.metric, Some(g.valid_at))?,
             )?;
         }
+        out.write("places.json", &places::all())?;
         out.write("meta.json", &json!({"generated_at": self.now(), "version": env!("CARGO_PKG_VERSION"), "attribution": self.attribution(report.sources.clone())}))?;
         (report.files, report.bytes) = (out.files, out.bytes);
         let mut a = Activity::new(

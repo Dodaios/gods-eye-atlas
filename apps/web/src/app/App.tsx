@@ -1,6 +1,6 @@
 import { Ellipsis, WifiOff } from "lucide-react";
 import { Component, type ReactNode, Suspense, useEffect, useState } from "react";
-import { Overlays, useLive, workspaces } from "#workspaces";
+import { useLive, useWorkspaces, workspaces } from "#workspaces";
 import { useMeta } from "../data/queries";
 import { useText } from "../i18n";
 import { Choice, Problem } from "../ui";
@@ -34,6 +34,7 @@ export function App() {
   useEffect(() => {
     document.documentElement.lang = language;
   }, [language]);
+  const shown = useWorkspaces();
   const active = workspaces.find((w) => w.id === current) ?? workspaces[0];
   const Page = active?.Page;
   const title = active ? t(active.title) : "";
@@ -55,7 +56,7 @@ export function App() {
           <span>God's Eye Atlas</span>
         </a>
         <nav className="tabs" aria-label={t("menu")}>
-          {workspaces.map(link)}
+          {shown.map(link)}
         </nav>
         <Search onChosen={() => current !== "map" && open("map")} />
         <div className="status" role="status">
@@ -88,17 +89,16 @@ export function App() {
           <Suspense fallback={<div className="map-wait">{t("loading")} …</div>}>{Page && <Page />}</Suspense>
         </Guard>
       </main>
-      <nav className="bottom" aria-label={t("menu")}>
-        {workspaces.slice(0, 4).map(link)}
-        {workspaces.length > 4 && (
+      <nav className="bottom-bar" aria-label={t("menu")}>
+        {shown.slice(0, 4).map(link)}
+        {shown.length > 4 && (
           <button type="button" aria-expanded={menu} onClick={() => setMenu(!menu)}>
             <Ellipsis size={17} aria-hidden="true" />
             <span>{t("nav.more")}</span>
           </button>
         )}
-        {menu && <div className="more">{workspaces.slice(4).map(link)}</div>}
+        {menu && <div className="more">{shown.slice(4).map(link)}</div>}
       </nav>
-      <Overlays />
     </div>
   );
 }

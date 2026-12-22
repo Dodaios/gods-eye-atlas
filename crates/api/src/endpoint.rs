@@ -196,6 +196,11 @@ impl Api {
         e.max_body = max_body;
     }
 
+    /// Describes the messages inside an event stream, which OpenAPI cannot tie to the endpoint.
+    pub(crate) fn mention<T: JsonSchema>(&mut self) {
+        self.schemas.subschema_for::<T>();
+    }
+
     fn push<I: JsonSchema, O: JsonSchema>(
         &mut self,
         method: Method,

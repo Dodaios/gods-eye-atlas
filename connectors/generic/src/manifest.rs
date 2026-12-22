@@ -140,7 +140,8 @@ fn one() -> f64 {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimeField {
-    pub from: String,
+    /// For data without times of their own, a fixed one: `{"const": "2026-01-31"}`.
+    pub from: Field,
     #[serde(default)]
     pub format: TimeFormat,
     /// IANA zone of times that carry none, such as `Europe/Berlin`.
@@ -262,7 +263,9 @@ impl Manifest {
             pointers.extend(s.p10.iter().chain(&s.p90).map(|n| n.from.as_str()));
         }
         for t in times {
-            pointers.push(&t.from);
+            if let Field::Pointer(p) = &t.from {
+                pointers.push(p);
+            }
             if let Some(z) = &t.timezone
                 && z.parse::<chrono_tz::Tz>().is_err()
             {

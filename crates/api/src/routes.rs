@@ -76,6 +76,9 @@ pub(crate) fn api() -> Api {
     a.add(Put, "/ai", "ai", Administer, "Change providers, default model and what is allowed", |c, s: AiSettings| c.atlas.set_ai_settings(s, &c.actor()));
     a.add(Put, "/ai/providers/{id}/credential", "ai", Administer, "Store or remove a provider's credential", |c, s: Secret| c.atlas.set_ai_credential(c.id(), s.value.as_deref(), &c.actor()));
     a.raw(Post, "/ai/answers", "ai", UseAi, "Ask a model that may use the read-only tools", live::ask).produces("text/event-stream");
+    // The stream consists of `progress` messages and ends with one `answer` or one `problem`.
+    a.mention::<atlas_core::models::Event>();
+    a.mention::<atlas_core::Answer>();
     a.add(Get, "/tools", "ai", CallTools, "The read-only tools", |c, _: Nothing| Ok(c.atlas.tools()));
     a.add(Post, "/tools/{id}", "ai", CallTools, "Run a tool", |c, args: Map<String, Value>| c.atlas.call_tool_as(&c.actor(), &c.viewer(), c.id(), Value::Object(args)));
 

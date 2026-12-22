@@ -64,6 +64,7 @@ pub fn models(series: &Regular) -> Vec<Box<dyn Model>> {
     ];
     if let Some(period) = series.daily_period() {
         all.push(Box::new(SeasonalNaive { period }));
+        all.push(Box::new(DailyPattern { period }));
     }
     all
 }
@@ -195,6 +196,31 @@ impl Model for SeasonalNaive {
     fn fit(&self, train: &[f64]) -> Option<Fitted> {
         let day = train[train.len().checked_sub(3 * self.period)?..][2 * self.period..].to_vec();
         Fitted::by_step(train, move |h| day[(h - 1) % day.len()])
+    }
+}
+
+struct DailyPattern {
+    period: usize,
+}
+
+impl Model for DailyPattern {
+    fn id(&self) -> &'static str {
+        "daily_pattern"
+    }
+    fn description(&self) -> &'static str {
+        "Starts from the latest value and adds the average daily pattern and trend of the last three days; the trend fades out."
+    }
+    fn fit(&self, train: &[f64]) -> Option<Fitted> {
+        const DAYS: usize = 3;
+        let (p, last) = (self.period, *train.last()?);
+        let recent = &train[train.len().checked_sub(DAYS * p + 1)?..];
+        // How far the value had moved `h` steps after this time of day, averaged over the days.
+        let moved = |h: usize| (0..DAYS).map(|d| recent[d * p + h] - recent[d * p]).sum::<f64>() / DAYS as f64;
+        let slope = moved(p) / p as f64;
+        let pattern: Vec<f64> = (0..p).map(|h| moved(h) - slope * h as f64).collect();
+        // A day later the trend counts for four fifths.
+        let phi = 0.8_f64.powf(1.0 / p as f64);
+        Fitted::by_step(train, move |h| last + pattern[h % p] + slope * damped_steps(phi, h))
     }
 }
 

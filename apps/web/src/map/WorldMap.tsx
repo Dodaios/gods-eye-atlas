@@ -19,6 +19,7 @@ import type { GridView } from "../data/schema";
 import { useText } from "../i18n";
 import { BELOW_LABELS, BELOW_LINES, basemap, MAP, SANS, SERIF } from "./basemap";
 import { ownerOf, type Properties, syncLayers, targets } from "./dataLayers";
+import type { Frame } from "./frame";
 import { drawMark, markName } from "./marks";
 import { arrows, EDGE, isobars, paint, SCALES } from "./weather";
 
@@ -43,10 +44,12 @@ type Props = {
   fields: Fields;
   /** Several entries at one place were chosen. */
   onGroup: (ids: string[]) => void;
-  onMove: (bounds: [west: number, south: number, east: number, north: number]) => void;
+  onMove: (bounds: Frame) => void;
+  /** Shows this part of the Earth instead of the part looked at last. */
+  frame?: Frame;
 };
 
-export function WorldMap({ layers, fields, onGroup, onMove }: Props) {
+export function WorldMap({ layers, fields, onGroup, onMove, frame: framed }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibre>(undefined);
   const drawn = useRef(new Map());
@@ -58,6 +61,8 @@ export function WorldMap({ layers, fields, onGroup, onMove }: Props) {
   const { language, globe, heat, goal, selection } = useStore();
   const latest = useRef({ text, onGroup, onMove, ids: [] as string[] });
   latest.current = { text, onGroup, onMove, ids: layers.map((l) => l.view.id) };
+  const own = useRef(!framed);
+  const reached = useRef(framed && goal);
 
   useEffect(() => {
     if (!box.current) return;
@@ -73,7 +78,7 @@ export function WorldMap({ layers, fields, onGroup, onMove }: Props) {
       style: { version: 8, sources: {}, layers: [] },
       center: [camera.lon, camera.lat],
       zoom: camera.zoom,
-      minZoom: 0.6,
+      minZoom: own.current ? 0.6 : 0,
       // The offline map has nothing more to show beyond this.
       maxZoom: 12,
       attributionControl: false,
@@ -93,7 +98,7 @@ export function WorldMap({ layers, fields, onGroup, onMove }: Props) {
       const { lng, lat } = m.getCenter().wrap();
       const b = m.getBounds();
       latest.current.onMove([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
-      useStore.getState().set({ camera: { lon: lng, lat, zoom: m.getZoom() } });
+      if (own.current) useStore.getState().set({ camera: { lon: lng, lat, zoom: m.getZoom() } });
       setSpacing(arrowSpacing(m.getZoom()));
     };
     m.on("moveend", moved);
@@ -256,8 +261,17 @@ export function WorldMap({ layers, fields, onGroup, onMove }: Props) {
     }
   }, [selection, layers, ready]);
 
+  const edges = framed?.join();
   useEffect(() => {
-    if (goal && map.current) map.current.flyTo({ center: [goal.lon, goal.lat], zoom: goal.zoom, duration: 1400 });
+    if (!edges || !map.current) return;
+    const [west, south, east, north] = edges.split(",").map(Number) as Frame;
+    map.current.fitBounds([west, south, east, north], { padding: 60, maxZoom: 6, animate: false });
+  }, [edges]);
+
+  useEffect(() => {
+    // A place that was asked for before this part of the Earth was opened is not meant for it.
+    if (goal && goal !== reached.current && map.current)
+      map.current.flyTo({ center: [goal.lon, goal.lat], zoom: goal.zoom, duration: 1400 });
   }, [goal]);
 
   // The map keeps its own size, which is wrong after a panel opens or closes.

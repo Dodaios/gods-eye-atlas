@@ -151,6 +151,54 @@ export function Dialog({
   );
 }
 
+/** A button that opens a list of actions below itself. */
+export function Menu({
+  label,
+  icon,
+  children,
+  disabled,
+  align = "left",
+}: {
+  label: string;
+  icon?: ReactNode;
+  children: ReactNode;
+  disabled?: boolean;
+  align?: "left" | "right";
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: PointerEvent) => !box.current?.contains(e.target as globalThis.Node) && setOpen(false);
+    const byKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      box.current?.querySelector("button")?.focus();
+    };
+    addEventListener("pointerdown", outside);
+    addEventListener("keydown", byKey);
+    return () => {
+      removeEventListener("pointerdown", outside);
+      removeEventListener("keydown", byKey);
+    };
+  }, [open]);
+  return (
+    <div className="menu" ref={box}>
+      <Button icon={icon} aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>
+        {label}
+      </Button>
+      {open && (
+        // Choosing something closes the list; the buttons inside do the work.
+        // biome-ignore lint/a11y/noStaticElementInteractions: only listens to the buttons inside
+        // biome-ignore lint/a11y/useKeyWithClickEvents: a key press on a button arrives as a click
+        <div className={`menu-list ${align}`} onClick={(e) => (e.target as Element).closest("button, a") && setOpen(false)}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Field({
   label,
   help,
@@ -213,5 +261,25 @@ export function Ago({ at }: { at: string | number }) {
     <time dateTime={new Date(at).toISOString()} title={full(at)}>
       {ago(at, now)}
     </time>
+  );
+}
+
+/** An area that scrolls by itself has to be reachable with the keyboard. */
+export function Scroller({
+  label,
+  className = "",
+  height,
+  children,
+}: {
+  label: string;
+  className?: string;
+  height?: number;
+  children: ReactNode;
+}) {
+  return (
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: see above
+    <section className={`table-box ${className}`} style={{ maxHeight: height }} tabIndex={0} aria-label={label}>
+      {children}
+    </section>
   );
 }

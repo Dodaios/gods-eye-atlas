@@ -1,7 +1,7 @@
 import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { Point } from "../data/schema";
 import { useText } from "../i18n";
-import { Button } from "../ui";
+import { Button, Scroller } from "../ui";
 
 export type Line = {
   id: string;
@@ -138,8 +138,7 @@ export function SeriesChart({
         </Button>
       </figcaption>
       {table ? (
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling area has to be reachable with the keyboard
-        <section className="table-box" style={{ maxHeight: height + 60 }} tabIndex={0} aria-label={label}>
+        <Scroller label={label} height={height + 60}>
           <table>
             <thead>
               <tr>
@@ -167,7 +166,7 @@ export function SeriesChart({
               ))}
             </tbody>
           </table>
-        </section>
+        </Scroller>
       ) : (
         width > 0 && (
           <div className="plot">

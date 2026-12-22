@@ -15,7 +15,7 @@ const SHORT: Record<string, string> = {
 
 export const isShown = (view: LayerView, choices: Record<string, boolean>) => choices[view.id] ?? view.visible_by_default;
 
-function Section({
+export function Section({
   title,
   icon,
   children,

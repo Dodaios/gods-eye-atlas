@@ -340,6 +340,37 @@ input[type="radio"] {
   justify-items: start;
   overflow-wrap: anywhere;
 }
+.page {
+  height: 100%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+  padding: 24px clamp(16px, 3vw, 40px) 48px;
+  display: grid;
+  align-content: start;
+  gap: 18px;
+}
+.page > * {
+  width: 100%;
+  max-width: 1180px;
+  margin-inline: auto;
+}
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+.page-head p {
+  max-width: 68ch;
+  margin-top: 4px;
+}
+.stack {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
 .facts {
   display: grid;
   gap: 1px;
@@ -416,6 +447,9 @@ dialog > header {
   display: flex;
   align-self: stretch;
   margin-left: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 .tabs a {
   display: flex;
@@ -424,6 +458,7 @@ dialog > header {
   color: var(--ink-2);
   text-decoration: none;
   white-space: nowrap;
+  flex: none;
   border-block: 2px solid transparent;
 }
 .tabs a svg {
@@ -478,7 +513,7 @@ dialog > header {
 .status:empty {
   display: none;
 }
-.bottom {
+.bottom-bar {
   display: none;
 }
 .work {
@@ -603,6 +638,8 @@ dialog > header {
   border-radius: 3px;
 }
 .credits a {
+  display: inline-block;
+  line-height: 24px;
   color: var(--ink-2);
   text-decoration: none;
   pointer-events: auto;
@@ -1070,10 +1107,6 @@ td {
   }
 }
 @media (max-width: 1100px) {
-  .tabs {
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
   .search {
     flex-basis: 170px;
   }
@@ -1092,30 +1125,14 @@ td {
     right: 0;
   }
 }
-@media (max-width: 760px) {
-  :root {
-    font-size: 14px;
-  }
+@media (max-width: 1060px) {
   .app {
     grid-template-rows: 50px minmax(0, 1fr) auto;
   }
   .tabs {
     display: none;
   }
-  .search {
-    flex: 1;
-    margin: 0;
-  }
-  input:not([type="range"], [type="radio"], [type="checkbox"]),
-  select,
-  textarea {
-    font-size: 16px;
-    min-height: 38px;
-  }
-  .search > svg {
-    top: 12px;
-  }
-  .bottom {
+  .bottom-bar {
     display: flex;
     position: relative;
     background: var(--panel);
@@ -1123,8 +1140,8 @@ td {
     padding-bottom: env(safe-area-inset-bottom);
     z-index: 8;
   }
-  .bottom a,
-  .bottom > button {
+  .bottom-bar a,
+  .bottom-bar > button {
     flex: 1;
     display: grid;
     justify-items: center;
@@ -1139,10 +1156,10 @@ td {
     background: none;
     border: 0;
   }
-  .bottom a[aria-current] {
+  .bottom-bar a[aria-current] {
     color: var(--pick);
   }
-  .bottom .more {
+  .bottom-bar .more {
     position: absolute;
     right: 8px;
     bottom: calc(100% + 8px);
@@ -1152,7 +1169,7 @@ td {
     border-radius: 10px;
     padding: 6px;
   }
-  .bottom .more a {
+  .bottom-bar .more a {
     display: flex;
     align-items: center;
     justify-content: start;
@@ -1160,6 +1177,24 @@ td {
     min-height: 44px;
     padding: 0 10px;
     font-size: 14px;
+  }
+}
+@media (max-width: 760px) {
+  :root {
+    font-size: 14px;
+  }
+  .search {
+    flex: 1;
+    margin: 0;
+  }
+  input:not([type="range"], [type="radio"], [type="checkbox"]),
+  select,
+  textarea {
+    font-size: 16px;
+    min-height: 38px;
+  }
+  .search > svg {
+    top: 12px;
   }
   .button {
     min-height: 40px;
@@ -1205,4 +1240,21 @@ td {
   .switch[aria-checked="true"] i {
     background: Highlight;
   }
+}
+
+.about-source h3 {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.about-source ul {
+  padding-left: 18px;
+  list-style: disc;
+}
+.about-source .facts,
+.about-source p {
+  max-width: 760px;
+}
+.about-source + .about-source {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
 }

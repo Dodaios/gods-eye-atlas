@@ -30,6 +30,22 @@ async function findRecord(id: string): Promise<RecordView> {
   throw new Error("This record is not part of the published snapshot.");
 }
 
+/** A field for another part of the day would be misleading. The same limit as in the program. */
+const MAX_AWAY_MS = 7 * 3_600_000;
+
+/** The value between the four nearest cells, or nothing outside the field and next to missing cells. */
+export function sample({ bbox: b, width, height, values }: GridView, lon: number, lat: number): number | undefined {
+  const x = ((lon - b.west) / (b.east - b.west)) * (width - 1);
+  const y = ((b.north - lat) / (b.north - b.south)) * (height - 1);
+  if (!(x >= 0 && x <= width - 1 && y >= 0 && y <= height - 1)) return undefined;
+  const [x0, y0] = [Math.floor(x), Math.floor(y)];
+  const [x1, y1] = [Math.min(x0 + 1, width - 1), Math.min(y0 + 1, height - 1)];
+  const at = (i: number, j: number) => values[j * width + i] ?? Number.NaN;
+  const [fx, fy] = [x - x0, y - y0];
+  const v = (at(x0, y0) * (1 - fx) + at(x1, y0) * fx) * (1 - fy) + (at(x0, y1) * (1 - fx) + at(x1, y1) * fx) * fy;
+  return Number.isFinite(v) ? v : undefined;
+}
+
 /** Reads the static files of `atlas publish`. It has no way to change anything. */
 export const reader: Reader = {
   hasHistory: false,
@@ -48,7 +64,26 @@ export const reader: Reader = {
   preview: () => undefined,
   grids: () => load<Grid[]>("grids.json"),
   grid: (metric, at) => load<GridView>(`grids/${fileName(metric)}-${stamp(at)}.json`),
-  weather: async () => [],
+  weather: async (lat, lon, at) => {
+    const moment = at ? Date.parse(at) : Date.now();
+    const nearest = new Map<string, Grid>();
+    for (const g of await load<Grid[]>("grids.json")) {
+      const known = nearest.get(g.metric);
+      const away = (x: Grid) => Math.abs(Date.parse(x.valid_at) - moment);
+      if (away(g) <= MAX_AWAY_MS && (!known || away(g) < away(known))) nearest.set(g.metric, g);
+    }
+    const found = await Promise.all(
+      [...nearest.values()].map(async (g) => {
+        const field = await reader.grid(g.metric, g.valid_at);
+        const value = sample(field, lon, lat);
+        const { metric, label, unit, valid_at, issued, source_id } = field;
+        return value === undefined
+          ? []
+          : [{ metric, label, unit, valid_at, issued, source_id, value: Math.round(value * 10) / 10 }];
+      }),
+    );
+    return found.flat();
+  },
   places: async (q) => {
     const wanted = fold(q.trim());
     const places = await load<Place[]>("places.json");
