@@ -759,7 +759,7 @@ function Developer() {
       <p className="quiet">{t("dev.intro")}</p>
       <Setting title={t("dev.api")} help={t("dev.apiHelp")}>
         <div className="stack">
-          <a href="/api/v1/openapi.json" target="_blank" rel="noreferrer">
+          <a href="/api/v1/openapi.json" download="atlas-openapi.json">
             openapi.json
           </a>
           <Copyable

@@ -251,13 +251,16 @@ async fn main() -> anyhow::Result<()> {
         Command::Publish { dir } => println!("{}", serde_json::to_string_pretty(&open()?.publish(&dir)?)?),
         Command::Backup { file } => println!("{}", open()?.backup(file.as_deref(), ACTOR)?.display()),
         Command::Restore { file } => {
+            atlas_core::storage::private_dir(&dir)?;
             let lock = std::fs::File::options().create(true).truncate(false).write(true).open(dir.join("atlas.lock"));
             if let Ok(l) = &lock {
                 ensure!(l.try_lock().is_ok(), "the server is running; stop it first");
             }
-            std::fs::create_dir_all(&dir)?;
-            atlas_core::storage::restore(&file, &dir.join("atlas.db"))?;
-            println!("Restored into {}. The previous database is kept as atlas.db.before-restore.", dir.display());
+            let kept = atlas_core::storage::restore(&file, &dir.join("atlas.db"))?;
+            println!("Restored into {}.", dir.display());
+            if let Some(kept) = kept {
+                println!("The previous database is kept as {}.", kept.display());
+            }
         }
         Command::Openapi => println!("{}", serde_json::to_string_pretty(&atlas_api::openapi())?),
         Command::Health { addr } => health(addr)?,

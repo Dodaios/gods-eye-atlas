@@ -262,6 +262,17 @@ async fn keys_are_scoped_counted_logged_and_revoked() {
     assert_eq!(status(read("/api/v1/layers")).await, 401);
 }
 
+/// Whoever shows a key gets the rights of that key or none, also where no sign-in is needed.
+#[tokio::test]
+async fn a_wrong_key_is_never_treated_as_no_key() {
+    let s = Site::local().await;
+    assert_eq!(status(s.get("/api/v1/boards")).await, 200);
+    for wrong in ["mistyped", "atlas_0000000000000000000000000000000000000000000000000000000000000000", ""] {
+        assert_eq!(status(s.get("/api/v1/boards").bearer_auth(wrong)).await, 401, "{wrong:?}");
+    }
+    assert_eq!(status(s.get("/api/v1/boards").header("authorization", "bearer mistyped")).await, 401);
+}
+
 #[tokio::test]
 async fn exports_carry_the_licence_and_no_formulas() {
     let s = Site::local().await;

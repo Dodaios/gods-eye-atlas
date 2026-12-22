@@ -74,14 +74,21 @@ impl Drop for Reader<'_> {
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+            private_dir(dir)?;
+        }
+        // Before the first connection: SQLite gives its companion files the rights of the main file.
+        private_file(path)?;
+        for suffix in ["-wal", "-shm"] {
+            let companion = PathBuf::from(format!("{}{suffix}", path.display()));
+            if companion.exists() {
+                private_file(&companion)?;
+            }
         }
         let mut writer = Connection::open(path)?;
         configure(&writer)?;
         writer.pragma_update(None, "journal_mode", "WAL")?;
         writer.pragma_update(None, "synchronous", "NORMAL")?;
         migrate(&mut writer)?;
-        restrict_permissions(path)?;
         let readers = (0..READERS)
             .map(|_| {
                 let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
@@ -116,8 +123,8 @@ impl Db {
             return Err(StorageError::Conflict(format!("{} already exists", target.display())));
         }
         let source = self.read();
+        private_file(target)?;
         let mut copy = Connection::open(target)?;
-        restrict_permissions(target)?;
         rusqlite::backup::Backup::new(&source, &mut copy)?.run_to_completion(512, Duration::from_millis(1), None)?;
         // A plain single file, so it can be copied without its WAL companions.
         copy.pragma_update(None, "journal_mode", "DELETE")?;
@@ -130,8 +137,8 @@ impl Db {
 }
 
 /// Checks a backup and puts it in place of `target`. The application must not be running. The
-/// previous database is kept next to it with the suffix `.before-restore`.
-pub fn restore(backup: &Path, target: &Path) -> Result<()> {
+/// previous database, if there is one, is kept next to it; its new name is returned.
+pub fn restore(backup: &Path, target: &Path) -> Result<Option<PathBuf>> {
     let check = Connection::open_with_flags(backup, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let verdict: String = check.query_row("PRAGMA integrity_check", [], |r| r.get(0)).map_err(|e| StorageError::Damaged(e.to_string()))?;
     if verdict != "ok" {
@@ -147,17 +154,19 @@ pub fn restore(backup: &Path, target: &Path) -> Result<()> {
     drop(check);
     let companion = |suffix: &str| PathBuf::from(format!("{}{suffix}", target.display()));
     let staged = companion(".restoring");
-    std::fs::copy(backup, &staged)?;
-    if target.exists() {
+    private_file(&staged)?;
+    std::io::copy(&mut std::fs::File::open(backup)?, &mut std::fs::File::create(&staged)?)?;
+    let kept = target.exists().then(|| companion(".before-restore"));
+    if let Some(kept) = &kept {
         // Fold the WAL into the main file so that the kept copy is complete.
         Connection::open(target)?.pragma_update(None, "journal_mode", "DELETE")?;
-        std::fs::rename(target, companion(".before-restore"))?;
+        std::fs::rename(target, kept)?;
     }
     for suffix in ["-wal", "-shm"] {
         let _ = std::fs::remove_file(companion(suffix));
     }
     std::fs::rename(staged, target)?;
-    Ok(())
+    Ok(kept)
 }
 
 fn configure(c: &Connection) -> Result<()> {
@@ -185,15 +194,24 @@ fn migrate(c: &mut Connection) -> Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
-fn restrict_permissions(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    Ok(())
+/// Creates a folder that only its owner can enter. An existing folder keeps its rights.
+pub fn private_dir(path: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(path)
 }
 
-#[cfg(not(unix))]
-fn restrict_permissions(_: &Path) -> Result<()> {
+/// Makes sure that a file exists and that only its owner can read it.
+fn private_file(path: &Path) -> std::io::Result<()> {
+    let mut options = std::fs::File::options();
+    options.append(true).create(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let _file = options.open(path)?;
+    #[cfg(unix)]
+    _file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
     Ok(())
 }
 

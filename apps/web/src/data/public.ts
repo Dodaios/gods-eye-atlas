@@ -40,9 +40,10 @@ export function sample({ bbox: b, width, height, values }: GridView, lon: number
   if (!(x >= 0 && x <= width - 1 && y >= 0 && y <= height - 1)) return undefined;
   const [x0, y0] = [Math.floor(x), Math.floor(y)];
   const [x1, y1] = [Math.min(x0 + 1, width - 1), Math.min(y0 + 1, height - 1)];
-  const at = (i: number, j: number) => values[j * width + i] ?? Number.NaN;
   const [fx, fy] = [x - x0, y - y0];
-  const v = (at(x0, y0) * (1 - fx) + at(x1, y0) * fx) * (1 - fy) + (at(x0, y1) * (1 - fx) + at(x1, y1) * fx) * fy;
+  // A missing neighbour matters only if the place really lies between it and the others.
+  const part = (i: number, j: number, weight: number) => (weight === 0 ? 0 : (values[j * width + i] ?? Number.NaN) * weight);
+  const v = part(x0, y0, (1 - fx) * (1 - fy)) + part(x1, y0, fx * (1 - fy)) + part(x0, y1, (1 - fx) * fy) + part(x1, y1, fx * fy);
   return Number.isFinite(v) ? v : undefined;
 }
 

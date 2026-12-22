@@ -93,6 +93,9 @@ importers:
       '@axe-core/playwright':
         specifier: 4.14.1
         version: 4.14.1(playwright-core@1.63.0)
+      '@biomejs/biome':
+        specifier: 2.6.11
+        version: 2.6.11
       '@modelcontextprotocol/client':
         specifier: 2.6.0
         version: 2.6.0
@@ -102,6 +105,12 @@ importers:
       '@playwright/test':
         specifier: 1.63.0
         version: 1.63.0
+      '@types/node':
+        specifier: 22.19.1
+        version: 22.19.1
+      typescript:
+        specifier: 7.1.2
+        version: 7.1.2
 
 packages:
 

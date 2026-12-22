@@ -171,7 +171,7 @@ pub struct Atlas(Arc<Inner>);
 impl Atlas {
     pub fn open(options: Options) -> Result<Self> {
         let io = |e: std::io::Error| AtlasError::Internal(format!("{}: {e}", options.data_dir.display()));
-        std::fs::create_dir_all(&options.data_dir).map_err(io)?;
+        atlas_storage::private_dir(&options.data_dir).map_err(io)?;
         let lock =
             std::fs::File::options().create(true).truncate(false).write(true).open(options.data_dir.join("atlas.lock")).map_err(io)?;
         let lock = lock.try_lock().is_ok().then_some(lock);

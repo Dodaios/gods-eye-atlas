@@ -452,8 +452,10 @@ function Canvas({ editor, view, onClose }: { editor: BoardEditor; view: BoardVie
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           onNodesChange={(c: NodeChangeset<CardNode>) => setNodes((all) => c.applyTo(all))}
-          onNodeClick={(_, n) => {
+          onNodeClick={(e, n) => {
             setThread(undefined);
+            // A plain click means this card alone, also when it was one of several chosen ones.
+            if (!e.shiftKey && !e.metaKey && !e.ctrlKey && chosen.length > 1) choose([n.id]);
             const card = n.data.card;
             if (!card.record_id) return;
             known.current = card.record_id;

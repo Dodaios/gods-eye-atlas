@@ -30,6 +30,9 @@ struct Args {
     /// Asks for a sign-in: `admin`, `analyst` and `viewer`, all with the password `correct horse battery`.
     #[arg(long)]
     shared: bool,
+    /// Also writes the files of the public website here once the sources have delivered.
+    #[arg(long)]
+    publish: Option<PathBuf>,
 }
 
 /// The real connector with a label that says what its data is worth.
@@ -41,6 +44,8 @@ struct Simulated<C> {
 fn simulated(inner: impl Connector + 'static) -> Arc<dyn Connector> {
     let mut descriptor = inner.descriptor().clone();
     descriptor.simulated = true;
+    // Nobody has to be spared here, and tests ask again right after a failure.
+    descriptor.min_interval_secs = 0;
     descriptor.license.attribution = format!("Simulated data in the format of: {}", descriptor.provider);
     Arc::new(Simulated { descriptor, inner })
 }
@@ -130,6 +135,8 @@ async fn main() -> anyhow::Result<()> {
         simulated(atlas_connector_dwd_uvi::DwdUvIndex::with_url(&format!("{base}/dwd/uvi.json"), host)),
         Arc::new(Sky(sky)) as Arc<dyn Connector>,
     ];
+    let listener = tokio::net::TcpListener::bind(args.addr).await?;
+    let addr = listener.local_addr()?;
     let temporary = tempfile::tempdir()?;
     let dir = args.data_dir.unwrap_or_else(|| temporary.path().to_owned());
     let atlas = Atlas::open(Options { clock, secrets: Arc::new(MemorySecrets::default()), connectors, ..Options::new(&dir) })?;
@@ -139,7 +146,7 @@ async fn main() -> anyhow::Result<()> {
                 atlas.create_user(NewUser { name: name.into(), password: "correct horse battery".into(), role }, "lab")?;
             }
         }
-        Mode::SelfHosted { public_url: format!("http://{}", args.addr) }
+        Mode::SelfHosted { public_url: format!("http://{addr}") }
     } else {
         Mode::Local { token: None }
     };
@@ -149,13 +156,15 @@ async fn main() -> anyhow::Result<()> {
             eprintln!("{id}: {e}");
         }
     }
+    if let Some(dir) = args.publish {
+        atlas.publish(&dir)?;
+    }
     tokio::spawn({
         let atlas = atlas.clone();
         async move { atlas.run(std::future::pending()).await }
     });
-    let listener = tokio::net::TcpListener::bind(args.addr).await?;
     let router = Server::new(atlas.clone(), mode, Some(args.web_dir)).router(http_routes(atlas));
-    println!("atlas http://{} providers {base}", listener.local_addr()?);
+    println!("atlas http://{} providers {base}", addr);
     axum::serve(listener, router).await?;
     Ok(())
 }

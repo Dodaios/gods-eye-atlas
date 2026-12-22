@@ -44,7 +44,7 @@ impl Atlas {
             Some(p) => p.to_owned(),
             None => {
                 let dir = self.0.data_dir.join("backups");
-                std::fs::create_dir_all(&dir).map_err(|e| crate::AtlasError::Internal(format!("{}: {e}", dir.display())))?;
+                atlas_storage::private_dir(&dir).map_err(|e| crate::AtlasError::Internal(format!("{}: {e}", dir.display())))?;
                 dir.join(format!("atlas-{}.db", self.now().format("%Y%m%d-%H%M%S")))
             }
         };

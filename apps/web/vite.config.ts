@@ -15,7 +15,17 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: { "#reader": at(`./src/data/${variant}.ts`), "#workspaces": at(`./src/workspaces/${variant}.tsx`) },
     },
-    build: { outDir: variant === "public" ? "dist-public" : "dist", target: "es2022", chunkSizeWarningLimit: 1200 },
+    build: {
+      outDir: variant === "public" ? "dist-public" : "dist",
+      target: "es2022",
+      chunkSizeWarningLimit: 1200,
+      rolldownOptions: {
+        output: {
+          // The worker of the map comes as `.mjs`, which many web servers do not send as JavaScript.
+          assetFileNames: (file) => `assets/[name]-[hash]${file.names[0]?.endsWith(".mjs") ? ".js" : "[extname]"}`,
+        },
+      },
+    },
     server: {
       proxy: {
         "/api": {

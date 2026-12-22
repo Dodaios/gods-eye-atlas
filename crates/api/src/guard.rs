@@ -114,12 +114,20 @@ fn check_origin(server: &Server, r: &Request) -> Result<(), &'static str> {
 }
 
 async fn identify(server: &Server, h: &HeaderMap) -> Result<Option<Caller>> {
-    let bearer = text(h, header::AUTHORIZATION).and_then(|v| v.strip_prefix("Bearer ")).map(|s| s.trim().to_owned());
+    let bearer = text(h, header::AUTHORIZATION)
+        .map(|v| v.split_once(' ').unwrap_or((v, "")))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .map(|(_, s)| s.trim().to_owned());
     if let Some(secret) = bearer.clone().filter(|b| b.starts_with("atlas_")) {
         return server.0.atlas.blocking(move |a| a.authenticate_key(&secret)).await.map(|k| Some(Caller::Key(k)));
     }
+    let bearer_given = bearer.is_some();
     let presented = bearer.or_else(|| cookie(h).map(str::to_owned));
     Ok(match &server.0.mode {
+        // Somebody who shows a key wants the rights of that key. A mistyped one must not get more.
+        Mode::Local { token: None } if bearer_given => {
+            return Err(AtlasError::Forbidden("this is not a key of this installation".into()));
+        }
         Mode::Local { token: None } => Some(Caller::Operator),
         Mode::Local { token: Some(t) } => presented.filter(|p| same(p, t)).map(|_| Caller::Operator),
         Mode::SelfHosted { .. } => match presented {

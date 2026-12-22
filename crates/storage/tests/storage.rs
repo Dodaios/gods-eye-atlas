@@ -287,16 +287,41 @@ fn backup_and_restore_keep_the_data_and_the_replaced_file() {
     db.ingest_records(&[quake("later", 0.0, 0.0, 4.0, t(2))], t(2)).unwrap();
     let path = db.path().to_owned();
     drop(db);
-    restore(&copy, &path).unwrap();
+    let kept = restore(&copy, &path).unwrap().expect("there was a database before");
     let db = Db::open(&path).unwrap();
     assert_eq!(ids(&db.query_records(&RecordQuery::default()).unwrap()), ["a"]);
-    let kept = Db::open(&d.path().join("atlas.db.before-restore")).unwrap();
+    let kept = Db::open(&kept).unwrap();
     assert_eq!(kept.count_records(&RecordQuery::default()).unwrap(), 2);
 
     let junk = d.path().join("junk.db");
     std::fs::write(&junk, b"not a database at all, just text that is long enough").unwrap();
     assert!(restore(&junk, &path).is_err());
     assert_eq!(db.count_records(&RecordQuery::default()).unwrap(), 1, "a damaged backup changes nothing");
+}
+
+/// Another account on the same computer must not read boards, keys or recent data.
+#[cfg(unix)]
+#[test]
+fn only_the_owner_can_read_what_is_stored() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("new/atlas");
+    let db = Db::open(&dir.join("atlas.db")).unwrap();
+    db.ingest_records(&[quake("a", 0.0, 0.0, 4.0, t(1))], t(1)).unwrap();
+    db.backup_to(&dir.join("copy.db")).unwrap();
+    assert_eq!(mode(&dir), 0o700);
+    for file in ["atlas.db", "atlas.db-wal", "atlas.db-shm", "copy.db"] {
+        assert_eq!(mode(&dir.join(file)), 0o600, "{file}");
+    }
+    drop(db);
+    // Files of an earlier version, and a backup that was copied carelessly.
+    std::fs::set_permissions(dir.join("atlas.db"), PermissionsExt::from_mode(0o644)).unwrap();
+    std::fs::set_permissions(dir.join("copy.db"), PermissionsExt::from_mode(0o644)).unwrap();
+    assert!(restore(&dir.join("copy.db"), &dir.join("other.db")).unwrap().is_none());
+    assert_eq!(mode(&dir.join("other.db")), 0o600);
+    let _db = Db::open(&dir.join("atlas.db")).unwrap();
+    assert_eq!(mode(&dir.join("atlas.db")), 0o600);
 }
 
 #[test]

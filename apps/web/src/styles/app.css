@@ -193,6 +193,12 @@ textarea {
 }
 select {
   width: auto;
+  /* WebKit draws its own grey button otherwise. */
+  appearance: none;
+  padding-right: 26px;
+  background: var(--bg)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23a9b5c1' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E")
+    no-repeat right 9px center;
 }
 textarea {
   resize: vertical;
@@ -713,7 +719,8 @@ dialog > header {
 }
 .layer-options select {
   min-height: 24px;
-  padding: 0 4px;
+  padding: 0 22px 0 7px;
+  background-position: right 7px center;
 }
 .scale {
   position: relative;
