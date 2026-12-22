@@ -33,7 +33,7 @@ export function CatalogDialog({ onClose, onChoose }: { onClose: () => void; onCh
   const [words, setWords] = useState("");
   const search = useChange(integrations.search);
   const open = useChange(async ({ d, f }: { d: CatalogDataset; f: CatalogFile }) =>
-    onChoose(JSON.stringify(describe(d, f, (await integrations.fileText(f.url)).text), null, 2)),
+    onChoose(JSON.stringify(describe(d, f, (await integrations.fileText(address, f.url)).text), null, 2)),
   );
   const page = search.data;
   return (

@@ -25,7 +25,8 @@ docker compose -f deploy/compose.yaml up --build --detach
 ```
 
 The server listens on `127.0.0.1:8787`. The proxy has to pass `Host` and to add the visitor's address to
-`X-Forwarded-For`; attempts to sign in are counted per address. The header is believed only if
+`X-Forwarded-For`; attempts to sign in are counted per address
+and per name. The header is believed only if
 `ATLAS_PUBLIC_URL` starts with `https://`, because then there has to be a proxy.
 
 ## The first administrator
@@ -43,6 +44,9 @@ Delete the file afterwards. Further people are added under *Settings → People*
 | Viewer | see maps, boards and missions |
 | Analyst | also change boards, start missions, use models, export |
 | Administrator | everything: sources, integrations, people, keys, settings |
+
+If somebody guesses the password of a name from many addresses, that name can sign in only where it did before
+since the last start of the server, until the attack ends.
 
 Everybody sees only sources whose policy allows it. Private sources are for administrators.
 
@@ -68,10 +72,10 @@ environment:
 ## Backup and restore
 
 ```bash
-docker compose -f deploy/compose.yaml exec atlas /app/atlas backup /data/backups/today.db
+docker compose -f deploy/compose.yaml exec atlas /app/atlas backup
 ```
 
-Copy the file to another computer. To restore, stop the server and run `atlas restore` on the same volume.
+It prints where the file is. Copy it to another computer. To restore, stop the server and run `atlas restore` on the same volume.
 `deploy/check-image.sh` goes through all of this with a fresh image.
 
 ## A public website

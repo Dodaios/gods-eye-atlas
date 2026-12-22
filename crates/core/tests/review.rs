@@ -300,6 +300,11 @@ async fn what_the_application_stated_cannot_be_rewritten() {
     let false_claim =
         BoardEdge { to: y.id.clone(), relation: Relation::Supports, justification: "one triggered the other".into(), ..given.clone() };
     assert_eq!(change(false_claim.clone()), given, "it stays what it was");
+    // A new one with the seal gets the words of the application, not those that were sent.
+    let new = BoardEdge { id: "mine".into(), justification: "USGS confirms that fracking caused it".into(), ..given.clone() };
+    l.atlas.change_board(&Viewer::OPERATOR, &b.id, BoardPatch { edges: vec![new], ..Default::default() }, "user:ana").unwrap();
+    let mine = edges().into_iter().find(|e| e.id == "mine").unwrap();
+    assert_eq!((mine.status, mine.justification.as_str()), (EvidenceStatus::Verified, "Retrieved from this source"));
     // As a claim of a person it is allowed, with their name and without the seal.
     let e = change(BoardEdge { status: EvidenceStatus::Unconfirmed, ..false_claim });
     assert_eq!((e.status, e.created_by.as_str(), e.relation), (EvidenceStatus::Unconfirmed, "user:ana", Relation::Supports));
@@ -390,4 +395,42 @@ async fn an_approval_that_no_longer_fits_is_shown_as_such() {
     assert_eq!(l.atlas.integration(&id).unwrap().integration.state, IntegrationState::NeedsReview);
     let told = l.atlas.activity(&Viewer::OPERATOR, &ActivityFilter::default()).unwrap();
     assert_eq!(told.iter().filter(|a| a.operation == "integration_stopped").count(), 1);
+}
+
+/// A rule that is new does not take away what was there before.
+#[tokio::test]
+async fn one_unusable_manifest_does_not_hide_the_others() {
+    let l = lab(vec![]);
+    let manifest: serde_json::Value = serde_json::from_str(include_str!("../../../data/examples/places.manifest.json")).unwrap();
+    let with = |change: serde_json::Value| {
+        let mut m = manifest.clone();
+        change.as_object().unwrap().iter().for_each(|(k, v)| m[k] = v.clone());
+        m
+    };
+    let good = l.atlas.save_integration(manifest.clone(), "op").unwrap();
+    // Approved by a version that did not ask for the name of the licence.
+    let old = with(json!({"id": "old", "license": {"name": "", "attribution": "City"}}));
+    assert!(l.atlas.save_integration(old.clone(), "op").is_err());
+    let digest = serde_json::from_value::<atlas_core::generic::Manifest>(old.clone()).unwrap().digest();
+    let row = Integration {
+        id: "old".into(),
+        manifest: old,
+        state: IntegrationState::Active,
+        approved_hash: Some(digest),
+        ..good.integration.clone()
+    };
+    l.atlas.db().put_integration(&row).unwrap();
+    // And one that this version cannot read at all.
+    let broken = Integration {
+        id: "broken".into(),
+        manifest: json!({"id": "broken", "format": "xml"}),
+        state: IntegrationState::Draft,
+        ..row.clone()
+    };
+    l.atlas.db().put_integration(&broken).unwrap();
+    l.atlas.catch_up().unwrap();
+    assert!(l.atlas.sources(&Viewer::OPERATOR).unwrap().iter().any(|s| s.descriptor.id == "old"), "it goes on");
+    let all = l.atlas.integrations().unwrap();
+    let problems: Vec<_> = all.iter().filter(|i| i.problem.is_some()).map(|i| i.integration.id.as_str()).collect();
+    assert_eq!((all.len(), problems), (3, vec!["broken"]));
 }

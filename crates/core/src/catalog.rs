@@ -2,7 +2,7 @@
 //! picks a file, describes it and approves the description like any other.
 
 use crate::{Atlas, AtlasError, Result};
-use atlas_connector::{Fetcher, FetcherConfig};
+use atlas_connector::{Fetcher, FetcherConfig, Place, place_of};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
@@ -85,6 +85,9 @@ impl Atlas {
         let invalid = |e: String| AtlasError::Invalid(format!("the address of the catalogue: {e}"));
         let base = address.trim().trim_end_matches('/');
         let mut url: reqwest::Url = format!("{base}/api/3/action/package_search").parse().map_err(|e| invalid(format!("{e}")))?;
+        if place_of(url.host_str().unwrap_or_default()) == Place::LinkLocal {
+            return Err(invalid("link-local addresses cannot be asked".into()));
+        }
         url.query_pairs_mut().append_pair("q", words.trim()).append_pair("rows", &SHOWN.to_string());
         let answer = self
             .fetcher_to(&url, 8 * 1024 * 1024)?
@@ -99,9 +102,19 @@ impl Atlas {
         Ok(CatalogPage { total: answer["result"]["count"].as_u64().unwrap_or(0), datasets: found.iter().filter_map(dataset).collect() })
     }
 
-    /// The contents of a file, so that its description can be suggested. Nothing is stored.
-    pub async fn read_catalog_file(&self, address: &str) -> Result<String> {
-        let url: reqwest::Url = address.parse().map_err(|e| AtlasError::Invalid(format!("the address: {e}")))?;
+    /// The contents of a file, so that its description can be suggested. Nothing is stored. A
+    /// catalogue on the internet cannot send the server into its own network.
+    pub async fn read_catalog_file(&self, catalog: &str, address: &str, actor: &str) -> Result<String> {
+        let place = |a: &str| -> Result<(reqwest::Url, Place)> {
+            let url: reqwest::Url = a.trim().parse().map_err(|e| AtlasError::Invalid(format!("the address: {e}")))?;
+            let place = place_of(url.host_str().unwrap_or_default());
+            Ok((url, place))
+        };
+        let ((_, from), (url, to)) = (place(catalog)?, place(address)?);
+        if to == Place::LinkLocal || to != Place::Internet && from != to {
+            return Err(AtlasError::Forbidden("the catalogue points to an address inside your own network".into()));
+        }
+        self.log_system(actor, "read_catalog_file", &format!("Looked at a file at {}", url.host_str().unwrap_or_default()));
         let body = self.fetcher_to(&url, MAX_SAMPLE_BYTES)?.get(url.as_str()).await.map_err(|e| AtlasError::Unavailable(e.to_string()))?;
         String::from_utf8(body).map_err(|_| AtlasError::Invalid("the file is not text in UTF-8".into()))
     }

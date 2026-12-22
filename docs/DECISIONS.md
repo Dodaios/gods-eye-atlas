@@ -13,8 +13,9 @@ and four modes at its core. Adapting would have meant more foreign code to maint
 and one file has to work the same on every system. *Cost:* queries are checked by tests, not by the
 compiler; blocking calls run on their own threads.
 
-**One HTTP client for everything that goes out.** Connectors cannot open connections themselves. The
-allow-list, the offline switch, limits and the neutral user agent are therefore enforced in one place.
+**Connectors cannot open connections themselves.** They get a guarded client, so the allow-list, the offline
+switch, limits and the neutral user agent are enforced in one place. Language models have a second client,
+because answers arrive piece by piece; it knows only the address of its provider and the same switch.
 
 **Rights belong to data, not to pages.** An independent review showed that checks on reading are not
 enough: calculations, missions and exports repeated what a person could not read. Since then every
@@ -51,8 +52,8 @@ the sources.
 
 **No cause is ever claimed.** Boards offer "near in time" and "near in place" but no "causes".
 
-**Local models first.** External services need two switches by an administrator, and missions never
-use one that costs money. There is no automatic change from one model to another.
+**Local models first.** External services are off until an administrator allows them, those that cost money
+need a second consent, and missions never use one that costs money. There is no automatic change from one model to another.
 
 **Dense layers are summed up.** More than 5,000 entries are shown as totals per cell, finer the closer
 one looks.

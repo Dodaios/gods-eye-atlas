@@ -266,8 +266,27 @@ impl Atlas {
                 }
             }
             // "Verified" and "computed" are given by the application, never claimed.
-            if computed && old.is_none_or(|o| o.status != e.status) && !self.edge_is_computed(&e, &nodes, &old_nodes) {
-                return Err(AtlasError::Invalid("only the application can mark a connection as computed or verified".into()));
+            if computed && old.is_none_or(|o| o.status != e.status) {
+                if !self.edge_is_computed(&e, &nodes, &old_nodes) {
+                    return Err(AtlasError::Invalid("only the application can mark a connection as computed or verified".into()));
+                }
+                // The words come from the application as well, whatever was sent.
+                let (status, reason) = match e.relation {
+                    Relation::CalculatedFrom => (EvidenceStatus::Computed, "Operand of the calculation"),
+                    _ => (EvidenceStatus::Verified, "Retrieved from this source"),
+                };
+                let (justification, source, uncertainty) = (reason.to_owned(), None, None);
+                edges.push(BoardEdge {
+                    board_id: id.to_owned(),
+                    status,
+                    justification,
+                    source,
+                    uncertainty,
+                    created_by: actor.to_owned(),
+                    created_at: now,
+                    ..e
+                });
+                continue;
             }
             edges.push(BoardEdge {
                 board_id: id.to_owned(),

@@ -327,7 +327,7 @@ impl Atlas {
                         let atlas = atlas.clone();
                         async move { atlas.refresh_due().await }
                     })),
-                    Job::Missions => atlas.run_due_missions().await,
+                    Job::Missions => atlas.start_due_missions().await,
                     Job::Maintenance => atlas.maintain_if_due().await,
                 }
             }
@@ -347,7 +347,9 @@ const TAKE_OVER_CHECK: std::time::Duration = std::time::Duration::from_secs(2);
 /// The lock of an installation, unless another program holds it. It ends with the file handle, so
 /// also when a program crashes.
 fn try_lock(data_dir: &Path) -> std::io::Result<Option<std::fs::File>> {
-    let file = std::fs::File::options().create(true).truncate(false).write(true).open(data_dir.join("atlas.lock"))?;
+    let path = data_dir.join("atlas.lock");
+    atlas_storage::private_file(&path)?;
+    let file = std::fs::File::options().write(true).open(path)?;
     Ok(file.try_lock().is_ok().then_some(file))
 }
 

@@ -28,6 +28,7 @@ const MAX_DAYS: i64 = 31;
 const MIN_INTERVAL_SECS: u64 = 60;
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct MissionDraft {
     pub title: String,
     #[serde(default)]
@@ -110,6 +111,12 @@ impl Atlas {
     /// access to all of it.
     fn may_see_mission(&self, viewer: &Viewer, m: &Mission) -> bool {
         viewer.is_operator() || viewer.missions && m.read_from.iter().all(|s| self.may_see_field(viewer, s, EVERY_FIELD))
+    }
+
+    /// Whoever started a mission can always see how it stands, but only with the right to its
+    /// sources what it found out.
+    fn shown_to(&self, viewer: &Viewer, m: Mission) -> Mission {
+        if self.may_see_mission(viewer, &m) { m } else { without_results(m) }
     }
 
     fn open_mission(&self, viewer: &Viewer, id: &str) -> Result<Mission> {
@@ -278,14 +285,14 @@ impl Atlas {
         self.open_mission(viewer, id)?;
         let m = self.set_mission_state(id, MissionState::Paused, None, actor)?;
         self.interrupt(id);
-        Ok(m)
+        Ok(self.shown_to(viewer, m))
     }
 
     pub fn resume_mission(&self, viewer: &Viewer, id: &str, actor: &str) -> Result<Mission> {
         if !matches!(self.open_mission(viewer, id)?.state, MissionState::Paused | MissionState::Blocked) {
             return Err(AtlasError::Conflict("only a paused or blocked mission can be resumed".into()));
         }
-        self.set_mission_state(id, MissionState::Waiting, None, actor)
+        Ok(self.shown_to(viewer, self.set_mission_state(id, MissionState::Waiting, None, actor)?))
     }
 
     /// Final. The database refuses every later change of a cancelled mission.
@@ -293,7 +300,7 @@ impl Atlas {
         self.open_mission(viewer, id)?;
         let m = self.set_mission_state(id, MissionState::Cancelled, None, actor)?;
         self.interrupt(id);
-        Ok(m)
+        Ok(self.shown_to(viewer, m))
     }
 
     /// After a crash or shutdown: marks what was under way, and lets the same cycle run again.
@@ -320,25 +327,41 @@ impl Atlas {
         self.log_derived(&m.id, actor, operation, message, &m.read_from);
     }
 
-    pub(crate) async fn run_due_missions(&self) {
+    /// Missions whose turn it is, those that wait longest first, and how many may run at once.
+    async fn due_missions(&self) -> (Vec<Mission>, usize) {
         let now = self.now();
         let due = self.blocking(move |a| {
             let open = |m: &Mission| matches!(m.state, MissionState::Queued | MissionState::Waiting | MissionState::Blocked);
-            Ok(a.0.db.missions()?.into_iter().filter(|m| open(m) && m.next_run_at.is_some_and(|t| t <= now)).collect::<Vec<_>>())
+            let mut due: Vec<_> = a.0.db.missions()?.into_iter().filter(|m| open(m) && m.next_run_at.is_some_and(|t| t <= now)).collect();
+            due.sort_by_key(|m| m.next_run_at);
+            let first = due.first().and_then(|m| m.next_run_at);
+            let room = first.map_or(Ok(0), |first| a.room_for_missions(PARALLEL_MISSIONS, now - first))?;
+            Ok((due, room))
         });
-        let due = match due.await {
-            Ok(d) => d,
-            Err(e) => return tracing::error!("missions: {e}"),
-        };
-        let Some(first) = due.iter().filter_map(|m| m.next_run_at).min() else { return };
-        let room = match self.room_for_missions(PARALLEL_MISSIONS, now - first) {
-            Ok(n) => n,
-            Err(e) => return tracing::error!("missions: {e}"),
-        };
-        // Whoever waits keeps the planned time and is asked again a moment later.
+        due.await.unwrap_or_else(|e| {
+            tracing::error!("missions: {e}");
+            (vec![], 0)
+        })
+    }
+
+    /// Runs everything that is due and waits for it.
+    pub(crate) async fn run_due_missions(&self) {
         use futures_util::StreamExt;
+        let (due, room) = self.due_missions().await;
+        // Whoever has to wait keeps the planned time and is asked again a moment later.
         let take = if room == 0 { 0 } else { due.len() };
         futures_util::stream::iter(due.into_iter().take(take)).for_each_concurrent(room.max(1), |m| self.run_mission(m)).await;
+    }
+
+    /// Starts as many missions as there is room for and does not wait for them, so that a slow
+    /// model in one of them holds up nobody else.
+    pub(crate) async fn start_due_missions(&self) {
+        let (due, room) = self.due_missions().await;
+        let running: BTreeSet<String> = self.0.running.lock().expect("mission lock").keys().cloned().collect();
+        for m in due.into_iter().filter(|m| !running.contains(&m.id)).take(room.saturating_sub(running.len())) {
+            let atlas = self.clone();
+            tokio::spawn(async move { atlas.run_mission(m).await });
+        }
     }
 
     async fn run_mission(&self, m: Mission) {
@@ -465,16 +488,26 @@ impl Atlas {
         // A cycle that was interrupted keeps its number, so its finished steps are found again.
         let repeats = self.0.db.steps(&m.id)?.iter().any(|s| s.cycle == m.cycle && s.key == "plan") && !self.is_reported(&m)?;
         let last = now >= m.ends_at;
+        // Since it was put on the list, somebody may have paused it, or it may have had its turn.
+        let mut started = false;
         let m = self
             .0
             .db
             .update_mission(&m.id, |m| {
+                let open = matches!(m.state, MissionState::Queued | MissionState::Waiting | MissionState::Blocked);
+                started = open && m.next_run_at.is_some_and(|t| t <= now);
+                if !started {
+                    return;
+                }
                 m.cycle += u32::from(!repeats);
                 m.state = MissionState::Running;
                 m.state_reason = None;
                 m.updated_at = now;
             })
             .map_err(|_| Halt::Stopped)?;
+        if !started {
+            return Err(Halt::Stopped);
+        }
         // Looked up again every time: an account may have lost rights, a key may have ended.
         let (owner, viewer) = self.mission_rights(&m)?;
         let m = self.remember_sources(&m, &self.sources_in_reach(&m, &viewer)?)?;
@@ -671,9 +704,14 @@ impl Atlas {
         let latest = f.observed.points.last().copied();
         // Was today's value inside the range that was predicted in the previous cycle?
         let previous: Option<Point> = serde_json::from_value(m.checkpoint["forecast"].clone()).ok();
-        let outside = previous.zip(latest).and_then(|(p, l)| {
-            let near = (l.at - p.at).abs() <= Duration::minutes(90);
-            Some(near && (l.value < p.p10? || l.value > p.p90?))
+        let mae = f.local.as_ref().map_or(0.0, |l| l.performance.overall.mae);
+        let compared = previous.zip(latest).filter(|(p, l)| (l.at - p.at).abs() <= Duration::minutes(90));
+        // One value in five lies outside an 80 % range, which is as it should be. Only what is a
+        // whole range further away is a surprise.
+        let outside = compared.and_then(|(p, l)| {
+            let (low, high) = (p.p10?, p.p90?);
+            let far = (high - low).max(3.0 * mae);
+            Some((l.value < low || l.value > high, l.value < low - far || l.value > high + far))
         });
         let due = self.now() + Duration::seconds(m.interval_secs as i64);
         let next = f.local.as_ref().and_then(|l| l.points.iter().min_by_key(|p| (p.at - due).abs()).copied());
@@ -685,7 +723,8 @@ impl Atlas {
         Ok(Outcome::Done(json!({
             "next": next,
             "previous": previous,
-            "outside_previous_range": outside,
+            "outside_previous_range": outside.map(|o| o.0),
+            "unexpected": outside.map(|o| o.1),
             "local_in_24h": f.local.as_ref().and_then(|l| day(&l.points)),
             "local_model": f.local.as_ref().map(|l| &l.model),
             "local_mae": f.local.as_ref().map(|l| l.performance.overall.mae),
@@ -723,7 +762,7 @@ impl Atlas {
     /// A measurement outside the predicted range raises a question of its own. What was looked at
     /// and what stays open is written down; an answer is not invented.
     fn ask_further(&self, m: &Mission, viewer: &Viewer, data: &Value, forecast: &Option<Value>, places: &Option<Value>) -> Result<Outcome> {
-        let (Some(s), Some(f)) = (&m.series_id, forecast.as_ref().filter(|f| f["outside_previous_range"] == true)) else {
+        let (Some(s), Some(f)) = (&m.series_id, forecast.as_ref().filter(|f| f["unexpected"] == true)) else {
             return Ok(Outcome::Skipped("the measurements are as expected".into()));
         };
         let s = self.0.db.series(s)?;
@@ -745,7 +784,11 @@ impl Atlas {
             "question": format!("Why was {} {} than expected?", s.place, if above { "higher" } else { "lower" }),
             "known": format!("Measured {} {} at {}, expected between {} and {}.", latest["value"], s.unit, spoken(&latest["at"]), previous["p10"], previous["p90"]),
             "looked_at": looked_at,
-            "open": "The reason is not known. Rain, melting snow or a lock further up, or a fault of the instrument would fit; none of it was checked here.",
+            "open": if s.metric == "water_level" {
+                "The reason is not known. Rain, melting snow or a lock further up, or a fault of the instrument would fit; none of it was checked here."
+            } else {
+                "The reason is not known. It can lie in nature, or be a fault of the instrument; neither was checked here."
+            },
             "sources": sources,
         })))
     }
@@ -764,6 +807,10 @@ impl Atlas {
         let query = match &m.series_id {
             Some(s) => {
                 let s = self.0.db.series(s)?;
+                // The search words repeat the name of a place of this source.
+                if !Viewer::new(Audience::ExternalAi).permits(&self.descriptor(&s.source_id)?.policy).is_ok() {
+                    return Ok(Outcome::Skipped("the source does not allow that anything of it is sent elsewhere".into()));
+                }
                 if surprised { format!("{} {}", s.place, s.metric.replace('_', " ")) } else { s.place }
             }
             None => m.title.clone(),
@@ -992,14 +1039,14 @@ impl Atlas {
                     f.clone(),
                     "forecast",
                 );
-                let contradicts = f["outside_previous_range"] == true;
+                let contradicts = f["unexpected"] == true;
                 edges.push(if contradicts {
                     link(
                         &series,
                         &c,
                         Relation::Contradicts,
                         EvidenceStatus::Contradictory,
-                        "The measured value lies outside the range predicted in the previous cycle",
+                        "The measured value lies far outside the range predicted in the previous cycle",
                     )
                 } else {
                     link(&c, &series, Relation::CalculatedFrom, EvidenceStatus::Computed, "Continues the stored measurements")
@@ -1149,10 +1196,18 @@ impl Atlas {
                 series.clone(),
             )?;
         }
-        if parts["forecast"]["outside_previous_range"] == true {
+        if parts["forecast"]["unexpected"] == true {
             let (p, l) = (&parts["forecast"]["previous"], &parts["data"]["latest"]);
             let text = format!("Measured {} at {}, expected between {} and {}.", l["value"], spoken(&l["at"]), p["p10"], p["p90"]);
-            add("contradiction", "Measurement outside the predicted range".into(), text, "contradiction", true, verified, series.clone())?;
+            add(
+                "contradiction",
+                "Measurement far outside the predicted range".into(),
+                text,
+                "contradiction",
+                true,
+                verified,
+                series.clone(),
+            )?;
         }
         if let (Some(q), Some(open)) = (parts["question"]["question"].as_str(), parts["question"]["open"].as_str()) {
             add("question", q.into(), open.into(), "question", true, false, series.clone())?;
@@ -1290,7 +1345,7 @@ fn is_unusual(change: &Value) -> bool {
 
 fn is_notable(parts: &Value) -> bool {
     is_unusual(&parts["time_series"])
-        || parts["forecast"]["outside_previous_range"] == true
+        || parts["forecast"]["unexpected"] == true
         || parts["image"].is_object()
         || parts["geospatial"]["new_events"].as_array().is_some_and(|e| !e.is_empty())
 }

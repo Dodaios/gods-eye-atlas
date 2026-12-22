@@ -32,7 +32,7 @@
   },
   "kind": "natural_event",
   "layer": { "title": "Natural events", "group": "Natural events", "style": { "color": "#e8a14c", "shape": "diamond" } },
-  "freshness": { "current_within_secs": 172800, "stale_after_secs": 604800 },
+  "freshness": { "current_within_secs": 604800, "stale_after_secs": 2592000 },
   "policy": {
     "classification": "public",
     "retention_days": null,

@@ -88,7 +88,7 @@ export const integrations = {
   list: () => ok(client.GET("/api/v1/integrations")),
   search: ({ address, words }: { address: string; words: string }) =>
     ok(client.POST("/api/v1/catalog/search", { body: { address, words } })),
-  fileText: (url: string) => ok(client.POST("/api/v1/catalog/file", { body: { url } })),
+  fileText: (catalog: string, url: string) => ok(client.POST("/api/v1/catalog/file", { body: { catalog, url } })),
   save: (manifest: unknown) => ok(client.PUT("/api/v1/integrations", { body: { manifest } })),
   preview: (manifest: unknown, sample?: string) =>
     ok(client.POST("/api/v1/integrations/preview", { body: { manifest, sample } })),

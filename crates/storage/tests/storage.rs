@@ -616,6 +616,14 @@ fn data_from_before_the_rights_followed_copies_is_covered_afterwards() {
         for state in ["WAITING", "COMPLETED"] {
             old_row(&old, "missions", state, &[("state", &state), ("next_run_at", &1)], m(state));
         }
+        old_row(
+            &old,
+            "users",
+            "user_1",
+            &[("name", &"ana"), ("password_hash", &"h")],
+            json!({"id": "user_1", "name": "ana", "role": "analyst", "created_at": t(0)}),
+        );
+        old.execute("INSERT INTO settings VALUES ('preferences/user:ana', '{\"view\": 7}')", []).unwrap();
         let a = json!({"id": 1, "at": t(1), "stream": "agent", "actor": "agent:report", "operation": "report", "message": "1007 cm", "outcome": "ok", "project_id": "WAITING"});
         old_row(&old, "activity", "1", &[("at", &1), ("stream", &"agent"), ("project_id", &"WAITING")], a);
     }
@@ -634,6 +642,7 @@ fn data_from_before_the_rights_followed_copies_is_covered_afterwards() {
     );
     assert_eq!(db.mission("COMPLETED").unwrap().state, MissionState::Completed);
     assert_eq!(db.activity(None, None, None, None, 10).unwrap()[0].derived_from, ["?"]);
+    assert_eq!(db.setting::<serde_json::Value>("preferences/user_1").unwrap().unwrap()["view"], 7, "saved views move along");
 }
 
 #[test]

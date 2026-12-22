@@ -4,8 +4,8 @@ Read `docs/ARCHITECTURE.md` first. Commands are in `CONTRIBUTING.md` and `docs/T
 
 ## Rules that are easy to break
 
-- Only `crates/connector` opens network connections. Never add another HTTP client to a connector or to
-  `atlas-core`.
+- Data is fetched through `crates/connector`, models are asked through `crates/ai/src/transport.rs`. Nothing
+  else opens network connections; never add an HTTP client to a connector or to `atlas-core`.
 - Every function in `atlas-core` that returns data takes a `Viewer`. Passing data on (export, model, MCP)
   goes through `Viewer::passing_to`.
 - Whatever repeats data of a source sets `derived_from`, also in the journal.

@@ -60,3 +60,61 @@ impl Usage {
         UsageSnapshot { requests: self.requests.load(Ordering::Relaxed), bytes: self.bytes.load(Ordering::Relaxed) }
     }
 }
+
+/// Where an address leads, as far as its host tells. A name is taken as it is: whoever runs the name
+/// server decides where it really leads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// This computer.
+    Loopback,
+    /// The network this computer is in.
+    Private,
+    /// Addresses such as 169.254.169.254 hand out the credentials of a cloud to anyone who asks.
+    LinkLocal,
+    Internet,
+}
+
+pub fn place_of(host: &str) -> Place {
+    use std::net::{IpAddr, Ipv4Addr};
+    let v4 = |a: Ipv4Addr| match a {
+        a if a.is_loopback() || a.is_unspecified() => Place::Loopback,
+        a if a.is_link_local() => Place::LinkLocal,
+        a if a.is_private() => Place::Private,
+        _ => Place::Internet,
+    };
+    let host = host.trim_matches(['[', ']']).trim_end_matches('.').to_ascii_lowercase();
+    match host.parse::<IpAddr>().map(|a| a.to_canonical()) {
+        Ok(IpAddr::V4(a)) => v4(a),
+        Ok(IpAddr::V6(a)) if a.is_loopback() || a.is_unspecified() => Place::Loopback,
+        Ok(IpAddr::V6(a)) if a.is_unicast_link_local() => Place::LinkLocal,
+        Ok(IpAddr::V6(a)) if a.is_unique_local() => Place::Private,
+        Ok(IpAddr::V6(_)) => Place::Internet,
+        Err(_) if host == "localhost" || host.ends_with(".localhost") => Place::Loopback,
+        Err(_) if host == "metadata.google.internal" => Place::LinkLocal,
+        Err(_) => Place::Internet,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Place;
+
+    #[test]
+    fn addresses_are_told_apart() {
+        for (host, place) in [
+            ("127.0.0.1", Place::Loopback),
+            ("[::1]", Place::Loopback),
+            ("localhost.", Place::Loopback),
+            ("10.0.0.1", Place::Private),
+            ("[fd00::1]", Place::Private),
+            ("169.254.169.254", Place::LinkLocal),
+            ("[::ffff:169.254.169.254]", Place::LinkLocal),
+            ("[fe80::1]", Place::LinkLocal),
+            ("metadata.google.internal", Place::LinkLocal),
+            ("data.example.org", Place::Internet),
+            ("203.0.113.7", Place::Internet),
+        ] {
+            assert_eq!(super::place_of(host), place, "{host}");
+        }
+    }
+}

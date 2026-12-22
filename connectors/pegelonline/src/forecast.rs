@@ -122,8 +122,9 @@ impl Connector for WaterForecasts {
         for name in &self.watch {
             let seg = encode_segment(name);
             let (mut found, mut unpublished) = (Vec::new(), 0);
+            let measurements = |k: &Kind| format!("{}/stations/{seg}/{}/measurements.json", self.base, k.code);
             for kind in &KINDS {
-                let url = format!("{}/stations/{seg}/{}/measurements.json", self.base, kind.code);
+                let url = measurements(kind);
                 let forecast = match ctx.http.get_if_changed(&url).await {
                     Ok(Fetched::NotModified) => {
                         last_error = None;
@@ -148,12 +149,16 @@ impl Connector for WaterForecasts {
                 batch.rejected.push(format!("{name}: no forecast published"));
             }
             if !found.is_empty() {
-                let body = ctx
-                    .http
-                    .get(&format!("{}/stations/{seg}.json?includeTimeseries=true&includeForecastTimeseries=true", self.base))
-                    .await?;
-                let station: Station = serde_json::from_slice(&body).map_err(ConnectorError::schema)?;
-                push(&mut batch, &station, found, ctx.now)?;
+                let address = format!("{}/stations/{seg}.json?includeTimeseries=true&includeForecastTimeseries=true", self.base);
+                let body = ctx.http.get(&address).await;
+                let station = body.and_then(|b| serde_json::from_slice::<Station>(&b).map_err(ConnectorError::schema));
+                if let Err(e) = station.and_then(|s| push(&mut batch, &s, found, ctx.now)) {
+                    // Otherwise the next request would hear "not modified", and the forecast be lost.
+                    KINDS.iter().for_each(|k| ctx.http.forget(&measurements(k)));
+                    batch.rejected.push(format!("{name}: {e}"));
+                    last_error = Some(e);
+                    continue;
+                }
                 changed = true;
             }
         }

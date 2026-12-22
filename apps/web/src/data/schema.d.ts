@@ -1511,6 +1511,8 @@ export interface components {
             validation?: components["schemas"]["Scores"] | null;
         };
         CatalogAddress: {
+            /** @description The catalogue that names the file. */
+            catalog: string;
             url: string;
         };
         CatalogDataset: {
@@ -1864,6 +1866,11 @@ export interface components {
             digest: string;
             id: string;
             manifest: unknown;
+            /**
+             * @description Why this version of the program cannot use the manifest. It stays in the list so that
+             *     somebody can repair or remove it.
+             */
+            problem?: string | null;
             state: components["schemas"]["IntegrationState"];
             /** Format: date-time */
             updated_at: string;
@@ -2989,12 +2996,13 @@ export interface components {
             /** Format: date-time */
             at: string;
             /** Format: double */
-            cancelled_percent: number;
+            cancelled_percent?: number | null;
             /**
              * Format: double
              * @description Percent of the published flights that are 15 minutes late or more.
+             *     Missing if the provider does not say.
              */
-            delayed_percent: number;
+            delayed_percent?: number | null;
             /** Format: double */
             flights: number;
             /** @description What stands out, as keys: `strong_wind`, `freezing_precipitation`, `more_delays`. */

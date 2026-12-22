@@ -216,4 +216,9 @@ UPDATE missions SET state = 'PAUSED', next_run_at = NULL,
     payload = json_set(payload, '$.state', 'PAUSED', '$.next_run_at', NULL, '$.state_reason', 'started before an update; an administrator can resume it')
  WHERE payload -> '$.owner' IS NULL AND state NOT IN ('CANCELLED', 'COMPLETED', 'FAILED', 'PAUSED');
 "#,
+    r#"
+-- Saved views belong to an account, not to its name.
+UPDATE settings SET key = 'preferences/' || (SELECT id FROM users WHERE 'preferences/user:' || name = settings.key COLLATE NOCASE)
+ WHERE EXISTS (SELECT 1 FROM users WHERE 'preferences/user:' || name = settings.key COLLATE NOCASE);
+"#,
 ];

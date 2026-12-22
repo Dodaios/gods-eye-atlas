@@ -147,6 +147,7 @@ fn unsafe_or_inconsistent_manifests_are_refused() {
     for (why, patch) in [
         ("plain http", json!({"request": {"url": "http://a.example/x"}})),
         ("cloud credentials", json!({"request": {"url": "https://169.254.169.254/latest"}})),
+        ("cloud credentials in disguise", json!({"request": {"url": "https://[::ffff:169.254.169.254]/latest"}})),
         ("password in address", json!({"request": {"url": "https://u:p@a.example/x"}})),
         ("local file", json!({"request": {"url": "file:///etc/passwd"}})),
         ("too fast", json!({"request": {"interval_secs": 1}})),
@@ -158,7 +159,7 @@ fn unsafe_or_inconsistent_manifests_are_refused() {
         ("no attribution", json!({"license": {"attribution": " "}})),
         ("no licence", json!({"license": {"name": ""}})),
     ] {
-        assert!(weather(patch).validate().is_err(), "{why} must be refused");
+        assert!(weather(patch).validate_new().is_err(), "{why} must be refused");
     }
     let unknown = serde_json::from_value::<Manifest>(json!({"id": "x", "script": "rm -rf"}));
     assert!(unknown.is_err());

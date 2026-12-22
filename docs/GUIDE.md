@@ -41,7 +41,7 @@ with the difference and links it to both earthquakes. If the provider corrects o
 card says so.
 
 The colour of a card tells where it comes from: dark for sources, blue for calculations, paper for
-people, violet for models. *Undo* works for everything, also after a mistake with many cards. *Map* shows
+people, violet for models. *Undo* works for every change of cards and connections, until you leave the page. *Map* shows
 the places of the cards beside the board. *Export* writes a report with all sources.
 
 The *Knowledge graph* joins all boards. The same version of an entry appears once.

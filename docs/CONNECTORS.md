@@ -30,8 +30,9 @@ complete:
 }
 ```
 
-Paste it under *Integrations → Web service*, look at the preview, save and approve it. Nothing is fetched
-before the approval, and any change of the manifest needs a new one. *Switch off* ends access at once.
+Paste it under *Integrations → Web service*, look at the preview, save and approve it. The preview asks the
+address once and stores nothing. Regular fetching starts with the approval, and any change of the manifest
+needs a new one. *Switch off* ends access at once.
 
 | Field | Meaning |
 |---|---|
@@ -42,7 +43,7 @@ before the approval, and any change of the manifest needs a new one. *Switch off
 | `mapping.series` | keeps the values as a time series; with `issued`, `p10`, `p90` as a forecast |
 | `aggregate` | stores only totals per group and discards single entries before anything is saved |
 | `complete` | the document lists everything; what a newer one no longer has disappears from the map |
-| `request.auth` | names the credential; its value is entered in the interface and never part of the manifest |
+| `request.auth` | names the credential. Its value is never part of the manifest: the desktop app asks for it, a server takes it from its [environment](SELF_HOSTING.md#keys-of-sources-and-services) |
 | `policy` | what may be done with the data. Without it, nobody but administrators sees it |
 
 Examples to copy: `data/examples/nasa-eonet.manifest.json` (a real service),

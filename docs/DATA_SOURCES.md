@@ -6,7 +6,7 @@ All were asked for real on 22 December 2026 and delivered.
 
 | Source | What | Licence and attribution | Asked every | Status |
 |---|---|---|---|---|
-| USGS Earthquake Hazards Program | Earthquakes worldwide, last 30 days | Public domain. "Earthquake data courtesy of the U.S. Geological Survey" | 1 min | PILOT, live |
+| USGS Earthquake Hazards Program | Earthquakes worldwide: all of the last day, from magnitude 2.5 for 30 days | Public domain. "Earthquake data courtesy of the U.S. Geological Survey" | 1 min | PILOT, live |
 | PEGELONLINE (WSV) | Levels of about 740 gauges on German waterways; 31 days of history for Kaub, Köln, Maxau, Emmerich, Dresden | Data licence Germany – Zero – 2.0 | 5 min | PILOT, live |
 | PEGELONLINE forecasts (BfG) | Short-range forecast (two to four days) and 14-day outlook with P10 and P90 | as above | 30 min | PILOT, live |
 | Avinor | Arrivals and departures at Oslo Airport | Free with "Flight data from Avinor", linked to avinor.no; ask Avinor before heavy use | 3 min | PILOT, live |

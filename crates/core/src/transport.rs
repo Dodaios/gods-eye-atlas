@@ -20,8 +20,9 @@ pub struct WeatherBeside {
     pub at: Timestamp,
     pub flights: f64,
     /// Percent of the published flights that are 15 minutes late or more.
-    pub delayed_percent: f64,
-    pub cancelled_percent: f64,
+    /// Missing if the provider does not say.
+    pub delayed_percent: Option<f64>,
+    pub cancelled_percent: Option<f64>,
     /// The middle of the last seven days. Missing until a full day is known.
     pub usual_delayed_percent: Option<f64>,
     /// Model values at the airport, not measurements.
@@ -53,7 +54,7 @@ impl Atlas {
         let usual = known.filter(|k| *k >= Duration::hours(NEEDED_HISTORY)).map(|_| shares[shares.len() / 2].1);
         let weather = self.weather_at(viewer, *at, Some(r.event_time))?;
         let value = |metric: &str| weather.iter().find(|w| w.metric == metric).map(|w| w.value);
-        let delayed = percent(r, "delayed_15_min_or_more").unwrap_or(0.0);
+        let delayed = percent(r, "delayed_15_min_or_more");
         let mut notable = Vec::new();
         if value("wind_speed_10m").is_some_and(|w| w >= STRONG_WIND) {
             notable.push("strong_wind".to_owned());
@@ -61,7 +62,7 @@ impl Atlas {
         if value("temperature_2m").is_some_and(|t| t <= 0.5) && value("precipitation_rate").is_some_and(|p| p >= 0.1) {
             notable.push("freezing_precipitation".to_owned());
         }
-        if usual.is_some_and(|u| delayed >= u + 5.0 && delayed >= 1.5 * u) {
+        if usual.zip(delayed).is_some_and(|(u, d)| d >= u + 5.0 && d >= 1.5 * u) {
             notable.push("more_delays".to_owned());
         }
         Ok(WeatherBeside {
@@ -70,7 +71,7 @@ impl Atlas {
             at: r.event_time,
             flights: r.value.unwrap_or(0.0),
             delayed_percent: delayed,
-            cancelled_percent: percent(r, "cancelled").unwrap_or(0.0),
+            cancelled_percent: percent(r, "cancelled"),
             usual_delayed_percent: usual,
             weather,
             notable,
@@ -85,7 +86,10 @@ impl Atlas {
         }
         let now = self.now();
         let airport = self.pin_record(viewer, board, record_id, at, actor)?;
-        let mut body = format!("{} % of {} flights are 15 minutes late or more", w.delayed_percent, w.flights);
+        let mut body = match w.delayed_percent {
+            Some(d) => format!("{d} % of {} flights are 15 minutes late or more", w.flights),
+            None => format!("{} flights, delays are not known", w.flights),
+        };
         if let Some(u) = w.usual_delayed_percent {
             body += &format!(", usual are {u} %");
         }

@@ -98,7 +98,7 @@ function Integration({ view: i, onEdit }: { view: IntegrationView; onEdit: () =>
         </div>
         <span className={`state ${TONE[i.state]}`}>{t(`integration.${i.state}`)}</span>
         <div className="buttons">
-          {i.state !== "active" && (
+          {i.state !== "active" && !i.problem && (
             <Button look="main" icon={<ScanEye size={14} />} onClick={() => setReview(true)}>
               {t("integrations.review")}
             </Button>
@@ -138,6 +138,7 @@ function Integration({ view: i, onEdit }: { view: IntegrationView; onEdit: () =>
           />
         </div>
       </div>
+      {i.problem && <Problem error={t("integrations.unusable", { why: i.problem })} />}
       {upload.data && (
         <p className="quiet source-note" role="status">
           {t("integrations.imported", { n: upload.data.new + upload.data.revised, rejected: upload.data.rejected.length })}

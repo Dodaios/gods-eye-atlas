@@ -28,7 +28,7 @@ front, because Firefox draws maps only with a window.
 | `cargo test -p atlas-connector-noaa-gfs -p atlas-connector-sentinel2 -- --ignored` | the live services still answer as expected; needs the internet |
 | `cargo test -p atlas-ai -- --ignored` | a real local model answers with evidence; needs Ollama |
 | `node tests/mcp.mjs` | the MCP server works with the official TypeScript clients, old and new |
-| `tests/offline.sh` | `--offline` tries no connection at all; Linux with `strace` |
+| `tests/offline.sh` | `--offline` contacts nobody but model servers on the same computer; Linux with `strace` |
 | `deploy/check-image.sh` | the server image starts, refuses strangers, survives a restart and restores a backup |
 | `node apps/desktop/smoke.mjs` | the installed desktop app works in its real window; Linux |
 | `node scripts/check-public-bundle.mjs apps/web/dist-public` | nothing private is in the public website |
@@ -51,6 +51,6 @@ stops the clock. `POST /fault/usgs/down` on the second address it prints breaks 
 - **Forecasts**: property tests, coverage of the ranges, no look-ahead.
 - **Real answers**: excerpts from USGS, PEGELONLINE, Avinor, DWD, NASA, NOAA and Sentinel-2.
 - **Browser**: map, boards, undo, feed, forecasts, import, keys, missions, accounts, public site, seven
-  screen sizes in two languages, accessibility rules (WCAG 2.2 AA as far as axe can check), keyboard.
+  screen sizes in English or German, accessibility rules (WCAG 2.2 AA as far as axe can check), keyboard.
 
 `docs/acceptance.json` lists what was proven, how, and what was not.

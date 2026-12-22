@@ -658,7 +658,10 @@ fn water_forecast(a: &Atlas, v: &Viewer, q: StationArg) -> Result<ToolResult> {
     for o in &f.official {
         let issued = o.points.first().and_then(|p| p.issued);
         sources.extend(series_source(a, &o.series, issued));
-        let title = o.series.title.clone().unwrap_or_else(|| "Forecast".into());
+        let mut title = o.series.title.clone().unwrap_or_else(|| "Forecast".into());
+        if official.contains_key(&title) {
+            title = format!("{title} ({})", o.series.source_id); // Two providers may use the same words.
+        }
         official.insert(
             title,
             json!({"issued": issued, "last_day": o.points.last().map(|p| predicted(p, &s.unit)), "values": lines(&o.points, 8)}),

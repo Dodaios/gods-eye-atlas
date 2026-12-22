@@ -244,9 +244,6 @@ impl Manifest {
         if self.name.trim().is_empty() || self.kind.trim().is_empty() || self.license.attribution.trim().is_empty() {
             return problem("name, kind and license.attribution must not be empty");
         }
-        if self.license.name.trim().is_empty() {
-            return problem("license.name is empty; find out what the provider allows and write it down");
-        }
         if let Some(r) = &self.request {
             let host = self.host()?;
             if r.interval_secs < r.min_interval_secs.max(10) {
@@ -258,7 +255,7 @@ impl Manifest {
                 return problem("auth needs a header and the name of a stored credential");
             }
             // 169.254.169.254 and its relatives hand out cloud credentials to anyone who asks.
-            if host.starts_with("169.254.") || host.starts_with("[fe80") || host == "metadata.google.internal" {
+            if atlas_connector::place_of(&host) == atlas_connector::Place::LinkLocal {
                 return problem("link-local addresses cannot be connected");
             }
         }
@@ -313,6 +310,16 @@ impl Manifest {
             return problem("credentials do not belong in the address; use auth");
         }
         url.host_str().map(str::to_owned).ok_or_else(|| ConnectorError::Config("the address has no host".into()))
+    }
+
+    /// What was not asked for in earlier versions. It applies when a manifest is saved or approved;
+    /// what was approved before goes on.
+    pub fn validate_new(&self) -> Result<(), ConnectorError> {
+        self.validate()?;
+        if self.license.name.trim().is_empty() {
+            return Err(ConnectorError::Config("license.name is empty; find out what the provider allows and write it down".into()));
+        }
+        Ok(())
     }
 
     /// Digest an administrator approves. Any change to the manifest changes it.

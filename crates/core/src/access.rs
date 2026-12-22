@@ -102,6 +102,7 @@ impl Caller {
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct NewApiKey {
     pub name: String,
     pub scopes: Vec<Scope>,
@@ -120,6 +121,7 @@ fn sixty() -> u32 {
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct NewUser {
     pub name: String,
     pub password: String,

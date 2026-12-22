@@ -11,12 +11,12 @@ Only the newest version is repaired.
 | Threat | What stands against it |
 |---|---|
 | Another website talks to your local installation | Only loopback host names are answered, foreign origins are refused, `SameSite=Strict` cookies, strict content security policy |
-| Another account on your computer reads your data | The folder and its files belong to you alone (0700/0600). The desktop app needs a random token |
-| A stranger reaches a shared server | Accounts with Argon2id, roles, keys with scopes and sources, limits per minute, everything behind the sign-in |
+| Another account on your computer reads your data | The files, and the folder if the program creates it, belong to you alone (0600/0700). The desktop app needs a random token |
+| A stranger reaches a shared server | Accounts with Argon2id, roles, keys with scopes and sources, limits per minute. Without a sign-in only the version and the description of the interface can be read |
 | Somebody with little access learns more in a roundabout way | Every derived card, mission, export, journal entry and answer follows the policy of the sources behind it |
-| A source or a file is hostile | Declared hosts only, no redirects elsewhere, no private addresses, size and time limits, parsed as data, shown as text |
+| A source or a file is hostile | Declared hosts only, no redirects elsewhere, never the addresses that hand out cloud credentials, size and time limits, parsed as data, shown as text. A data catalogue cannot point into your own network. An administrator may connect a source in your own network on purpose |
 | A text tries to give orders to a model | Tools can only read, with the rights of the person asking. Text from outside is marked as such, and no tool can write, open an address or run code |
-| Costs arise by themselves | External models need two switches. Missions refuse models that cost money and cannot raise their own limits |
+| Costs arise by themselves | External models are off. One that costs money needs a second switch. Missions refuse models that cost money and cannot raise their own limits |
 | A backup brings back old access | Restoring ends sessions and unconfirmed keys and pauses missions |
 
 Secrets are kept in the keyring of the system (desktop) or come from the environment
@@ -36,8 +36,10 @@ an answer.
 ## Privacy
 
 - No telemetry, no advertising, no contact with the authors.
-- The program contacts only the hosts of the sources that are switched on. They see your IP address and
-  a neutral client name. `--offline` prevents all contact; `tests/offline.sh` proves it.
+- By itself the program contacts only the hosts of the sources that are switched on. When you ask for it, also
+  the address in a preview, a data catalogue, the reference search and external models. They all see your IP
+  address and a neutral client name. `--offline` prevents all contact with other computers;
+  `tests/offline.sh` proves it.
 - The browser contacts only your installation. Fonts, map and pictures come from there.
 - A shared server stores names, password hashes, sessions, and for each API key the latest requests
   (time, path, result). The journal is kept for 90 days.
@@ -50,8 +52,8 @@ lists of unsecured cameras. Flights are shown per airport.
 
 ## Checks
 
-An independent review of the code on 22 December 2026 found 22 problems, and a second look at the repairs
-found 16 more. `crates/api/tests/rights.rs`, `crates/core/tests/review.rs` and
+An independent review of the code on 22 December 2026 found 22 problems. Two more rounds looked at the
+repairs and at new code and found 16 and 9 more. `crates/api/tests/rights.rs`, `crates/core/tests/review.rs` and
 `crates/storage/tests/storage.rs` repeat its attacks. The reviewer was another AI agent, not a security
 company. CI checks licences and known flaws of all dependencies. What is open is in
 [docs/STATUS.md](docs/STATUS.md).

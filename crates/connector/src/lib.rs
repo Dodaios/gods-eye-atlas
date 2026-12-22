@@ -10,7 +10,7 @@ mod network;
 pub use async_trait::async_trait;
 pub use atlas_domain as domain;
 pub use fetcher::{Fetched, Fetcher, FetcherConfig, redact_url};
-pub use network::{NetworkPolicy, Usage, UsageSnapshot};
+pub use network::{NetworkPolicy, Place, Usage, UsageSnapshot, place_of};
 
 use atlas_domain::{Grid, Record, SeriesBatch, SourceDescriptor, Timestamp};
 use std::time::Duration;

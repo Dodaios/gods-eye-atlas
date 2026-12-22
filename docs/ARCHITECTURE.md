@@ -26,11 +26,11 @@ flowchart LR
 | Path | What it does | Knows about |
 |---|---|---|
 | `crates/domain` | Records, series, grids, provenance, data policy. No input or output. | – |
-| `crates/connector` | The `Connector` trait and the only HTTP client: host allow-list, offline switch, retries, conditional requests, size limits. | domain |
+| `crates/connector` | The `Connector` trait and the only HTTP client for data: host allow-list, offline switch, retries, conditional requests, size limits. | domain |
 | `connectors/*` | One crate per provider. `generic` connects a source from a manifest alone. | connector |
 | `crates/storage` | SQLite: revisions, R-Tree, FTS5, series, boards, missions, keys, migrations, backup. | domain |
 | `crates/forecast` | Eight transparent models, backtesting, change detection. No input or output. | domain |
-| `crates/ai` | Providers, tool calling, budgets, evidence check. | – |
+| `crates/ai` | Providers, tool calling, budgets, evidence check. Its own HTTP client reaches only the address of the chosen provider and obeys the same offline switch. | connector, domain |
 | `crates/core` | Everything the application can do, each function with the rights of a `Viewer`. | all above |
 | `crates/api` | HTTP: who is calling, one table of endpoints, OpenAPI, event streams. | core |
 | `apps/atlas` | Server and command line. | api, core, mcp |
@@ -56,15 +56,16 @@ database, server or interface.
 ## Two kinds of time
 
 Each record has the time of the event and the time from which this installation knew about it.
-`as_of` shows what was known at a moment. Before a source was connected nobody can say that; the
-answer is then labelled `event_chronology`: events in their order, with today's values.
+`as_of` shows what was known at a moment. Before a source was connected nobody can say that. If no source has
+a history that far back, the answer is labelled `event_chronology`: events in their order, with today's
+values. If only some have none, they are named in `without_history`.
 
 ## The four modes
 
 | Mode | Who is let in | Network |
 |---|---|---|
 | Local, offline (`--offline`) | this computer | none, and it cannot be switched on from inside |
-| Local, online | this computer; the desktop app also needs its token | declared hosts of the active sources |
+| Local, online | this computer; the desktop app also needs its token | declared hosts of the active sources, and what a person asks for |
 | Self-hosted (`--public-url`) | accounts with roles, API keys with scopes | as above |
 | Public website | everybody, read only | none: static files written by `atlas publish` |
 
@@ -81,9 +82,10 @@ before they matter.
 
 ## Missions
 
-A mission runs in rounds of small steps, one per role (data, time series, places, forecast, images,
-reference search, verification, analysis, graph, report). A finished step is stored and never
-repeated, so a crash costs at most one step. Limits are reserved before they are used. A mission has
+A mission runs in rounds of small steps, one per role (coordination, data, time series, places, forecast,
+images, follow-up question, reference search, verification, analysis, graph, report). A finished step is stored and never
+repeated, so a crash costs at most one step. Limits for searches, pictures and model calls are reserved before they are
+used; downloads and documents are counted afterwards, and nothing starts once they are used up. A mission has
 the rights of whoever started it, looked up again in every round.
 
 ## The web interface

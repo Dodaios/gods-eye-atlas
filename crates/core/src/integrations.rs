@@ -18,6 +18,9 @@ pub struct IntegrationView {
     /// Digest of the manifest as it is now; differs from `approved_hash` after a change.
     pub digest: String,
     pub accepts_files: bool,
+    /// Why this version of the program cannot use the manifest. It stays in the list so that
+    /// somebody can repair or remove it.
+    pub problem: Option<String>,
 }
 
 /// What a manifest would produce, without storing anything.
@@ -83,6 +86,7 @@ impl Atlas {
     /// Saves a manifest. A new one is a draft; a changed one stops working until it is reviewed.
     pub fn save_integration(&self, value: Value, actor: &str) -> Result<IntegrationView> {
         let m = manifest(&value)?;
+        m.validate_new().map_err(|e| AtlasError::Invalid(e.to_string()))?;
         let now = self.now();
         let existing = self.0.db.integrations()?.into_iter().find(|i| i.id == m.id);
         if existing.is_none() && self.entry(&m.id).is_ok() {
@@ -111,7 +115,9 @@ impl Atlas {
     /// at it, the approval is refused.
     pub fn approve_integration(&self, id: &str, digest: &str, actor: &str) -> Result<IntegrationView> {
         let mut i = self.0.db.integration(id)?;
-        if manifest(&i.manifest)?.digest() != digest {
+        let m = manifest(&i.manifest)?;
+        m.validate_new().map_err(|e| AtlasError::Invalid(e.to_string()))?;
+        if m.digest() != digest {
             return Err(AtlasError::Conflict("the manifest changed since you looked at it; review it again".into()));
         }
         i.approved_hash = Some(digest.to_owned());
@@ -210,6 +216,8 @@ impl Atlas {
 }
 
 fn integration_view(i: Integration) -> Result<IntegrationView> {
-    let m = manifest(&i.manifest)?;
-    Ok(IntegrationView { digest: m.digest(), accepts_files: m.request.is_none(), integration: i })
+    Ok(match manifest(&i.manifest) {
+        Ok(m) => IntegrationView { digest: m.digest(), accepts_files: m.request.is_none(), integration: i, problem: None },
+        Err(e) => IntegrationView { digest: String::new(), accepts_files: false, integration: i, problem: Some(e.to_string()) },
+    })
 }

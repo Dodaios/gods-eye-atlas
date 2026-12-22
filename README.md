@@ -59,7 +59,7 @@ Then open <http://127.0.0.1:8787>. To look around without contacting anybody, us
 | connect a source | [Connecting sources](docs/CONNECTORS.md) |
 | use it from a program or an assistant | [REST and MCP](docs/API_AND_MCP.md) |
 | know where the data comes from | [Data sources](docs/DATA_SOURCES.md) |
-| understand or change it | [Architecture](docs/ARCHITECTURE.md), [Decisions](docs/DECISIONS.md), [Testing](docs/TESTING.md), [Contributing](CONTRIBUTING.md) |
+| understand or change it | [Architecture](docs/ARCHITECTURE.md), [Decisions](docs/DECISIONS.md), [Testing](docs/TESTING.md), [Contributing](CONTRIBUTING.md), [Releasing](docs/RELEASING.md) |
 | know its limits | [Status](docs/STATUS.md), [Performance and costs](docs/PERFORMANCE.md), [Security and privacy](SECURITY.md) |
 
 ## What it will not do

@@ -28,7 +28,7 @@ export function WeatherBeside({ id }: { id: string }) {
   );
   const b = beside.data;
   if (!b?.weather.length) return null;
-  const percent = (n: number) => `${number(n, 1)} %`;
+  const percent = (n?: number | null) => (n == null ? t("beside.unknown") : `${number(n, 1)} %`);
   const usual =
     b.usual_delayed_percent == null ? t("beside.noUsual") : t("beside.usual", { n: percent(b.usual_delayed_percent) });
   // The two parts of the wind are for drawing arrows.

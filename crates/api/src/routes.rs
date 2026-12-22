@@ -162,6 +162,7 @@ async fn openapi(c: Ctx, _: Nothing) -> Result<Response> {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct SignIn {
     name: String,
     password: String,
@@ -222,22 +223,26 @@ async fn refresh(c: Ctx, _: Nothing) -> Result<RefreshReport> {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Switch {
     enabled: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Secret {
     /// `null` removes it.
     value: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct At {
     at: Option<Timestamp>,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Position {
     lon: f64,
     lat: f64,
@@ -254,12 +259,14 @@ impl Position {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct PlaceQuery {
     q: String,
     limit: Option<usize>,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Pair {
     left: String,
     right: String,
@@ -268,6 +275,7 @@ struct Pair {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Range {
     from: Option<Timestamp>,
     to: Option<Timestamp>,
@@ -279,6 +287,7 @@ struct Range {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Horizon {
     hours: Option<u32>,
     /// Calculates the forecast from what was known then.
@@ -303,6 +312,7 @@ fn attachment(name: &str, media: &'static str, body: String) -> Response {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct ExportQuery {
     #[serde(default)]
     format: RecordFormat,
@@ -322,6 +332,7 @@ async fn export_records(c: Ctx, q: ExportQuery) -> Result<Response> {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct BoardFormat {
     format: ExportFormat,
 }
@@ -339,6 +350,7 @@ async fn export_board(c: Ctx, q: BoardFormat) -> Result<Response> {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct WaterQuery {
     earlier: String,
     later: String,
@@ -361,6 +373,7 @@ async fn water_change(c: Ctx, q: WaterQuery) -> Result<WaterView> {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct BoardText {
     title: String,
     #[serde(default)]
@@ -368,6 +381,7 @@ struct BoardText {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Pin {
     record_id: String,
     x: f64,
@@ -379,6 +393,7 @@ fn pin(c: &Ctx, p: Pin) -> Result<BoardNode> {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct PinAnswer {
     answer_id: String,
     x: f64,
@@ -404,11 +419,13 @@ async fn ai(c: Ctx, _: Nothing) -> Result<AiView> {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Manifest {
     manifest: Value,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct PreviewRequest {
     manifest: Value,
     /// A document to try the mapping on. Without it, the address in the manifest is asked.
@@ -420,6 +437,7 @@ async fn preview_integration(c: Ctx, p: PreviewRequest) -> Result<IntegrationPre
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct CatalogSearch {
     /// Address of a catalogue that runs CKAN, without `/api`.
     address: String,
@@ -431,7 +449,10 @@ async fn search_catalog(c: Ctx, q: CatalogSearch) -> Result<CatalogPage> {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct CatalogAddress {
+    /// The catalogue that names the file.
+    catalog: String,
     url: String,
 }
 
@@ -441,10 +462,11 @@ struct Contents {
 }
 
 async fn catalog_file(c: Ctx, q: CatalogAddress) -> Result<Contents> {
-    Ok(Contents { text: c.atlas.read_catalog_file(&q.url).await? })
+    Ok(Contents { text: c.atlas.read_catalog_file(&q.catalog, &q.url, &c.actor()).await? })
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Digest {
     digest: String,
 }
@@ -455,11 +477,13 @@ struct Deleted {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Password {
     password: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Offline {
     offline: bool,
 }

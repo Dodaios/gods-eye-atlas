@@ -295,7 +295,7 @@ pub fn private_dir(path: &Path) -> std::io::Result<()> {
 }
 
 /// Makes sure that a file exists and that only its owner can read it.
-fn private_file(path: &Path) -> std::io::Result<()> {
+pub fn private_file(path: &Path) -> std::io::Result<()> {
     let mut options = std::fs::File::options();
     options.append(true).create(true);
     #[cfg(unix)]

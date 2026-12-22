@@ -350,6 +350,7 @@ impl Db {
             "UPDATE missions SET payload = json_set(payload, '$.owner.id', ?) WHERE payload ->> '$.owner.type' = 'key' AND payload ->> '$.owner.id' = ?",
             params![next.id, old],
         )?;
+        tx.execute("UPDATE settings SET key = 'preferences/' || ? WHERE key = 'preferences/' || ?", params![next.id, old])?;
         Ok(tx.commit()?)
     }
 

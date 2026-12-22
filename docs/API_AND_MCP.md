@@ -25,7 +25,8 @@ curl -H "Authorization: Bearer $ATLAS_KEY" "http://127.0.0.1:8787/api/v1/records
   `ai:use`, `export`, `admin`.
 - Errors are `application/problem+json`. 401: who are you? 403: not permitted. 429: wait for
   `Retry-After`.
-- Unknown parameters are refused, so a typing mistake does not go unnoticed.
+- Unknown parameters and fields are refused, so a typing mistake does not go unnoticed. The exceptions are
+  boards, settings and models, where the server ignores them.
 - `GET /api/v1/activity/stream` sends new journal entries as server-sent events.
 - Revoking a key works from the next request on and ends open streams.
 

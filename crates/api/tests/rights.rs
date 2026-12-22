@@ -322,7 +322,8 @@ async fn a_mission_stays_in_the_hands_of_whoever_started_it() {
     assert_eq!(body(s.get("/api/v1/missions").header("cookie", &ana)).await.as_array().unwrap().len(), 1);
     let (_, key) = s.key(&["missions:read", "missions:write"], &["team"]).await;
     assert_eq!(status(s.post(&format!("/api/v1/missions/{m}/cancel"), json!({})).bearer_auth(&key)).await, 403, "nobody else's");
-    assert_eq!(status(s.post(&format!("/api/v1/missions/{m}/pause"), json!({})).header("cookie", &ana)).await, 200);
+    let paused = body(s.post(&format!("/api/v1/missions/{m}/pause"), json!({})).header("cookie", &ana)).await;
+    assert_eq!((paused["state"].as_str(), &paused["checkpoint"]), (Some("PAUSED"), &Value::Null), "without what it found out");
     assert_eq!(status(s.post(&format!("/api/v1/missions/{m}/cancel"), json!({})).header("cookie", &ana)).await, 200);
 
     // The successor of a key goes on with what the key began.
@@ -335,6 +336,9 @@ async fn a_mission_stays_in_the_hands_of_whoever_started_it() {
     let after = body(s.get(&format!("/api/v1/missions/{m}")).bearer_auth(next["secret"].as_str().unwrap())).await;
     assert_eq!((after["mission"]["state"].as_str(), after["mission"]["cycle"].as_u64()), (Some("WAITING"), Some(1)), "{after}");
     assert_eq!(status(s.post(&format!("/api/v1/keys/{id}/rotate"), json!({})).header("cookie", &ada)).await, 409, "only once");
+    // A misspelled field would start something else than was meant.
+    let typo = json!({"title": "K", "series_id": "open:kaub:level", "duration_hour": 2});
+    assert_eq!(status(s.post("/api/v1/missions", typo).header("cookie", &ana)).await, 400);
 }
 
 #[tokio::test]
