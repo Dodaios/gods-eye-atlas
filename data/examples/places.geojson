@@ -1,0 +1,5 @@
+{ "type": "FeatureCollection", "features": [
+  { "type": "Feature", "id": "north", "geometry": { "type": "Polygon", "coordinates": [[[8.55, 50.13], [8.65, 50.13], [8.65, 50.18], [8.55, 50.18], [8.55, 50.13]]] }, "properties": { "name": "Study area north", "surveyed": "2026-11-20", "samples": 14 } },
+  { "type": "Feature", "id": "path", "geometry": { "type": "LineString", "coordinates": [[8.60, 50.09], [8.64, 50.10], [8.70, 50.11]] }, "properties": { "name": "Sampling path", "surveyed": "2026-11-21", "samples": 9 } },
+  { "type": "Feature", "id": "south", "geometry": { "type": "Point", "coordinates": [8.68, 50.08, 112.0] }, "properties": { "name": "Sampling point south", "surveyed": "2026-11-22", "samples": 3 } }
+] }

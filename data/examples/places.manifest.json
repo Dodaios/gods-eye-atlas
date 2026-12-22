@@ -1,0 +1,17 @@
+{
+  "id": "demo-study-area",
+  "name": "Study area (example file)",
+  "provider": "Imported file",
+  "description": "An invented GeoJSON file with a polygon, a line and a point.",
+  "license": { "name": "Example data", "attribution": "Synthetic example data" },
+  "format": "geojson",
+  "mapping": {
+    "key": "/id",
+    "title": "/properties/name",
+    "time": { "from": "/properties/surveyed" },
+    "value": { "from": "/properties/samples", "unit": "samples" }
+  },
+  "kind": "custom",
+  "layer": { "title": "Study area", "style": { "color": "#8fb8de", "shape": "diamond" } },
+  "simulated": true
+}

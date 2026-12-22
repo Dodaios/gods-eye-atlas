@@ -1,0 +1,24 @@
+{
+  "id": "demo-road-closures",
+  "name": "Road closures (example data)",
+  "provider": "Example municipality",
+  "description": "Invented road closures of an invented works department. Only totals per district are stored.",
+  "license": { "name": "Example data", "attribution": "Synthetic example data" },
+  "format": "json",
+  "mapping": {
+    "items": "/closures",
+    "key": "/reference",
+    "title": "/street",
+    "longitude": "/lon",
+    "latitude": "/lat",
+    "time": { "from": "/closed_since", "timezone": "Europe/Berlin" }
+  },
+  "aggregate": { "group_by": "/district", "min_group_size": 3, "unit": "closed roads" },
+  "kind": "road_closure",
+  "layer": { "title": "Road closures by district", "style": { "color": "#d9a441", "shape": "square" } },
+  "policy": {
+    "classification": "shared", "retention_days": 90, "redistribute": false, "ai_local": true, "ai_external": false,
+    "export": true, "public_web": false, "approved_fields": ["group", "value"]
+  },
+  "simulated": true
+}

@@ -1,0 +1,10 @@
+{ "closures": [
+  { "reference": "N-1", "street": "Example Street 1", "district": "North", "contractor_phone": "000-0001", "lon": 8.6012, "lat": 50.1532, "closed_since": "2026-12-01T07:00" },
+  { "reference": "N-2", "street": "Example Street 2", "district": "North", "contractor_phone": "000-0002", "lon": 8.6123, "lat": 50.1587, "closed_since": "2026-12-08T07:00" },
+  { "reference": "N-3", "street": "Example Street 3", "district": "North", "contractor_phone": "000-0003", "lon": 8.6187, "lat": 50.1614, "closed_since": "2026-12-15T07:00" },
+  { "reference": "N-4", "street": "Example Street 4", "district": "North", "contractor_phone": "000-0004", "lon": 8.6231, "lat": 50.1498, "closed_since": "2026-12-16T07:00" },
+  { "reference": "S-1", "street": "Example Avenue 1", "district": "South", "contractor_phone": "000-0005", "lon": 8.6702, "lat": 50.0921, "closed_since": "2026-12-02T07:00" },
+  { "reference": "S-2", "street": "Example Avenue 2", "district": "South", "contractor_phone": "000-0006", "lon": 8.6798, "lat": 50.0876, "closed_since": "2026-12-09T07:00" },
+  { "reference": "S-3", "street": "Example Avenue 3", "district": "South", "contractor_phone": "000-0007", "lon": 8.6655, "lat": 50.0843, "closed_since": "2026-12-14T07:00" },
+  { "reference": "W-1", "street": "Example Lane 1", "district": "West", "contractor_phone": "000-0008", "lon": 8.5402, "lat": 50.1105, "closed_since": "2026-12-11T07:00" }
+] }
