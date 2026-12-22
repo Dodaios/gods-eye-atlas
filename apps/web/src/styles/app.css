@@ -875,13 +875,26 @@ dialog > header {
 /* Timeline */
 .timeline {
   grid-area: time;
+  container-type: inline-size;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   min-height: 62px;
   padding: 6px 12px;
   background: var(--panel);
   border-top: 1px solid var(--line);
+}
+/* What counts is the room between the panels, not the size of the screen. */
+@container (width < 700px) {
+  .timeline > .moment {
+    flex: 1;
+  }
+  .timeline > .track {
+    order: 5;
+    flex-basis: 100%;
+    margin: 0 8px;
+  }
 }
 .moment {
   width: 168px;
@@ -1223,18 +1236,6 @@ td {
     border: 0;
     border-top: 1px solid var(--line-strong);
     border-radius: 14px 14px 0 0;
-  }
-  .timeline {
-    flex-wrap: wrap;
-    gap: 8px 10px;
-  }
-  .timeline .moment {
-    flex: 1;
-  }
-  .timeline .track {
-    order: 5;
-    flex-basis: 100%;
-    margin: 0 8px;
   }
   .choice span {
     padding: 6px 9px;

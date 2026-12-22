@@ -8,11 +8,13 @@ The Atlas brings public data together: earthquakes, water levels, weather, fligh
 pictures. It says where every value comes from, how old it is and what it is worth. It runs on your own
 computer, without an account, without telemetry, and also without the internet.
 
-> **Status:** first version in development. It works and is tested on Linux. Windows and macOS packages are
-> prepared but have never been built. See [what is proven and what is not](docs/STATUS.md). The name is a
+> **Status:** first version in development, not released. It works and is tested on Linux. Windows and macOS
+> packages are prepared but have never been built. See [what is proven and what is not](docs/STATUS.md). The name is a
 > working title.
 
 ## What you can do with it
+
+![Playing a week of earthquakes, a research board, and the forecasts for Kaub](docs/images/demo.webp)
 
 **Look.** Live layers, a time line that plays the past, weather fields, a globe. Damaged or missing sources
 are named, and old data is never passed off as new.
