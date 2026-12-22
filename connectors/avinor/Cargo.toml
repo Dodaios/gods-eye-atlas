@@ -1,0 +1,22 @@
+[package]
+name = "atlas-connector-avinor"
+description = "Public arrivals and departures from the Avinor flight information feed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+atlas-connector.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+chrono-tz = "0.10"
+quick-xml = { workspace = true, features = ["encoding"] }
+
+[dev-dependencies]
+tokio.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<airport xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="OSL">
+<flights lastUpdate="2026-12-22T08:03:41Z">
+<flight uniqueID="1001"><airline>SK</airline><flight_id>SK4035</flight_id><dom_int>D</dom_int><schedule_time>2026-12-22T07:55:00Z</schedule_time><arr_dep>D</arr_dep><airport>SVG</airport><check_in>D</check_in><gate>A12</gate><status code="D" time="2026-12-22T08:01:00Z"/></flight>
+<flight uniqueID="1002"><airline>DY</airline><flight_id>DY 620</flight_id><dom_int>D</dom_int><schedule_time>2026-12-22T08:30:00Z</schedule_time><arr_dep>D</arr_dep><airport>BGO</airport><status code="C"/></flight>
+<flight uniqueID="1003"><airline>LH</airline><flight_id>LH864</flight_id><dom_int>S</dom_int><schedule_time>2026-12-22T22:40:00Z</schedule_time><arr_dep>A</arr_dep><airport>FRA</airport><status code="E" time="2026-12-22T23:25:00Z"/><belt>6</belt></flight>
+<flight uniqueID="1004"><airline>WF</airline><flight_id>WF149</flight_id><dom_int>D</dom_int><schedule_time>2026-12-22T23:30:00Z</schedule_time><arr_dep>A</arr_dep><airport>TRD</airport><via_airport>ØRS &amp; HOV</via_airport></flight>
+<flight uniqueID="1005"><airline>KL</airline><flight_id>KL1197</flight_id><dom_int>S</dom_int><schedule_time>2026-12-22T09:00:00Z</schedule_time><arr_dep>D</arr_dep><airport>AMS</airport><codeshare><codeshareFlightNumbers>DL9392</codeshareFlightNumbers></codeshare><status code="N"/></flight>
+<flight uniqueID="1006"><airline>XX</airline><flight_id>XX1</flight_id><arr_dep>D</arr_dep></flight>
+</flights>
+</airport>

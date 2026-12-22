@@ -1,0 +1,13 @@
+[package]
+name = "atlas-connector-sentinel2"
+description = "Sentinel-2 scene search and water-change comparison on AWS Open Data"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+atlas-connector.workspace = true
+
+[lints]
+workspace = true

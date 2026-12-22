@@ -1,0 +1,13 @@
+[package]
+name = "atlas-connector-noaa-gfs"
+description = "Global weather fields from the NOAA GFS model on AWS Open Data"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+atlas-connector.workspace = true
+
+[lints]
+workspace = true

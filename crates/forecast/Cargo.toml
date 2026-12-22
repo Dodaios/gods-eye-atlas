@@ -1,0 +1,13 @@
+[package]
+name = "atlas-forecast"
+description = "Transparent statistical forecasts with time-ordered backtesting"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+atlas-domain.workspace = true
+
+[lints]
+workspace = true

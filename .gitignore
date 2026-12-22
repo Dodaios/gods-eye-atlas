@@ -1,0 +1,12 @@
+/target
+/.cache
+node_modules/
+dist/
+*.log
+/data/*.db*
+/apps/desktop/src-tauri/target
+/apps/desktop/src-tauri/gen
+/test-results
+/playwright-report
+.env
+.DS_Store

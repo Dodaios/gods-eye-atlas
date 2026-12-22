@@ -1,0 +1,66 @@
+[workspace]
+resolver = "3"
+members = ["crates/domain", "crates/connector", "crates/forecast", "crates/ai", "connectors/usgs-earthquakes", "connectors/pegelonline", "connectors/avinor", "connectors/dwd-uvi", "connectors/noaa-gfs", "connectors/sentinel2"]
+exclude = ["apps/desktop/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT"
+repository = "https://github.com/dodaios/gods-eye-atlas"
+
+[workspace.dependencies]
+atlas-domain = { path = "crates/domain" }
+atlas-connector = { path = "crates/connector" }
+atlas-storage = { path = "crates/storage" }
+atlas-forecast = { path = "crates/forecast" }
+atlas-ai = { path = "crates/ai" }
+atlas-core = { path = "crates/core" }
+atlas-api = { path = "crates/api" }
+atlas-connector-usgs = { path = "connectors/usgs-earthquakes" }
+atlas-connector-pegelonline = { path = "connectors/pegelonline" }
+atlas-connector-avinor = { path = "connectors/avinor" }
+atlas-connector-dwd-uvi = { path = "connectors/dwd-uvi" }
+atlas-connector-noaa-gfs = { path = "connectors/noaa-gfs" }
+atlas-connector-sentinel2 = { path = "connectors/sentinel2" }
+atlas-connector-generic = { path = "connectors/generic" }
+
+anyhow = "1.0.105"
+async-trait = "0.1"
+chrono = { version = "0.4.46", default-features = false, features = ["std", "clock", "serde"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+jsonschema = { version = "0.67", default-features = false }
+quick-xml = "0.43"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "gzip", "json", "stream", "http2", "query"] }
+rusqlite = { version = "0.44", features = ["bundled", "backup", "limits"] }
+schemars = { version = "1.2.3", features = ["chrono04"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11"
+tempfile = "3"
+thiserror = "2.0.21"
+tokio = { version = "1.55", features = ["macros", "rt-multi-thread", "sync", "time", "signal", "net", "fs", "io-util", "io-std", "process"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1.29", features = ["v4", "v7"] }
+wiremock = "0.6.5"
+proptest = "1.12"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
