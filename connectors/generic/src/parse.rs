@@ -128,6 +128,7 @@ fn entry(m: &Manifest, item: &Value, now: Timestamp) -> Result<(Record, Option<(
                 kind: if s.issued.is_some() { SeriesKind::OfficialForecast } else { SeriesKind::Observation },
                 place,
                 metric: s.metric.clone(),
+                title: None,
                 unit: map.value.as_ref().map(|n| n.unit.clone()).unwrap_or_default(),
                 lon: position.map(|p| p[0]),
                 lat: position.map(|p| p[1]),

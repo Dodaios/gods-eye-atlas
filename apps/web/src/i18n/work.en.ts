@@ -566,4 +566,5 @@ export const workEn = {
   "board.notShared": "Not shared with you",
   "board.notSharedHelp": "This card repeats data of a source you have no access to.",
   "mission.traced": "its numbers occur in the sources, its words are unchecked",
+  "forecast.far": "Show the whole outlook of 14 days",
 };

@@ -224,6 +224,7 @@ fn series_keep_replaced_values_and_separate_forecast_issues() {
         kind,
         place: "Kaub".into(),
         metric: "water_level".into(),
+        title: None,
         unit: "cm".into(),
         lon: None,
         lat: None,

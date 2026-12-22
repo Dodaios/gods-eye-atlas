@@ -20,6 +20,9 @@ pub struct Series {
     pub kind: SeriesKind,
     pub place: String,
     pub metric: String,
+    /// Tells several series of the same kind at one place apart, such as two official forecasts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub unit: String,
     pub lon: Option<f64>,
     pub lat: Option<f64>,

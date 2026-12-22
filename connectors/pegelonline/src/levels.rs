@@ -106,6 +106,7 @@ fn station(s: Station, retrieved_at: Timestamp) -> Result<Option<(Record, Series
         kind: SeriesKind::Observation,
         place: place.clone(),
         metric: "water_level".into(),
+        title: None,
         unit: ts.unit.clone(),
         lon: s.longitude,
         lat: s.latitude,

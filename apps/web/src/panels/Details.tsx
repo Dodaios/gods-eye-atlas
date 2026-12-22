@@ -282,7 +282,11 @@ function RecordSeries({ record }: { record: RecordView }) {
       return views.map(
         (v): Line => ({
           id: v.series.id,
-          name: v.series.kind === "observation" ? t("chart.observed") : t("chart.median"),
+          name:
+            v.series.kind === "observation"
+              ? t("chart.observed")
+              : name("seriesTitle", v.series.title ?? "", v.series.title ?? t("chart.median")),
+          dashed: Boolean(v.points.some((p) => p.p10 != null)),
           points: v.points,
           colour: v.series.kind === "observation" ? "observed" : "official",
         }),

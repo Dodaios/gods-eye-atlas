@@ -10,6 +10,8 @@ import { readable } from "../panels/words";
 import { Choice, Empty, Facts, Problem, Scroller, useNow } from "../ui";
 
 const HISTORY_HOURS = 96;
+/** How far official forecasts are drawn before somebody asks for more. */
+const NEAR_HOURS = 100;
 
 export function ForecastsWorkspace() {
   const { t, name } = useText();
@@ -23,7 +25,6 @@ export function ForecastsWorkspace() {
     () => (all.data ?? []).filter((s) => s.kind === "observation").sort((a, b) => a.place.localeCompare(b.place)),
     [all.data],
   );
-  // Places with an official forecast come first, because there is something to compare.
   const official = new Set((all.data ?? []).filter((s) => s.kind === "official_forecast").map((s) => s.place));
   const series = observed.find((s) => s.id === chosen) ?? observed.find((s) => official.has(s.place)) ?? observed[0];
   const past = asOf ? new Date(asOf).toISOString() : undefined;
@@ -36,6 +37,8 @@ export function ForecastsWorkspace() {
   });
   const words = search.trim().toLocaleLowerCase();
   const shown = observed.filter((s) => !words || `${s.place} ${s.metric}`.toLocaleLowerCase().includes(words));
+  // Hundreds of gauges measure; those with something to compare come first.
+  shown.sort((a, b) => Number(official.has(b.place)) - Number(official.has(a.place)));
   if (all.error) return <Problem error={all.error} retry={() => all.refetch()} />;
   if (all.data && !observed.length) {
     return (
@@ -122,12 +125,22 @@ function ForecastResult({ view }: { view: ForecastView }) {
     colour: "observed",
     points: observed.points.filter((p) => Date.parse(p.at) > end - HISTORY_HOURS * 3_600_000),
   };
+  const [far, setFar] = useState(false);
+  const further = official.some((o) => o.points.some((p) => Date.parse(p.at) > end + NEAR_HOURS * 3_600_000));
   const lines: Line[] = [
     measured,
-    ...official.map((o): Line => ({ id: o.series.id, name: t("forecast.official"), colour: "official", points: o.points })),
+    ...official.map(
+      (o, i): Line => ({
+        id: o.series.id,
+        name: titleOf(text, o.series),
+        colour: "official",
+        dashed: i > 0,
+        // Two weeks would press the recent past into a corner.
+        points: far ? o.points : o.points.filter((p) => Date.parse(p.at) <= end + NEAR_HOURS * 3_600_000),
+      }),
+    ),
     ...(local ? [{ id: "local", name: t("forecast.local"), colour: "local", dashed: true, points: local.points } as Line] : []),
   ].filter((l) => l.points.length > 0);
-  const issued = official[0]?.points[0]?.issued;
   return (
     <div className="stack">
       {change && (
@@ -140,15 +153,22 @@ function ForecastResult({ view }: { view: ForecastView }) {
         </p>
       )}
       <SeriesChart lines={lines} unit={unit} now={last ? end : now} label={observed.series.place} height={320} />
+      {further && (
+        <label className="check">
+          <input type="checkbox" checked={far} onChange={(e) => setFar(e.target.checked)} />
+          {t("forecast.far")}
+        </label>
+      )}
       <section className="columns">
         <div>
           <h2>{t("forecast.officialTitle")}</h2>
           {official.length ? (
             official.map((o) => (
               <div key={o.series.id} className="stack">
+                {o.series.title && <h3>{titleOf(text, o.series)}</h3>}
                 <Facts
                   rows={[
-                    [t("forecast.issued"), issued && full(issued)],
+                    [t("forecast.issued"), o.points[0]?.issued && full(o.points[0].issued)],
                     [t("forecast.until"), o.points.at(-1) && full(o.points.at(-1)?.at as string)],
                     [t("forecast.matched"), number(o.evaluation.matched, 0)],
                   ]}
@@ -215,6 +235,8 @@ function ForecastResult({ view }: { view: ForecastView }) {
   );
 }
 
+const titleOf = (text: ReturnType<typeof useText>, s: Series) =>
+  s.title ? text.name("seriesTitle", s.title, s.title) : text.t("forecast.official");
 const name = (text: ReturnType<typeof useText>, id: string, fallback: string) => text.name("model", id, fallback);
 
 /** How far off earlier forecasts were, measured against what then happened. */

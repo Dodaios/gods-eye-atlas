@@ -645,14 +645,18 @@ fn water_forecast(a: &Atlas, v: &Viewer, q: StationArg) -> Result<ToolResult> {
     let s = station(a, v, SeriesKind::Observation, &q.station)?;
     let f = a.forecast(v, &s.id, q.hours.unwrap_or(24), None)?;
     let row = |p: &Point| json!({"time": p.at, "value": tidy(p.value), "p10": p.p10.map(tidy), "p90": p.p90.map(tidy)});
-    let official = f.official.first();
     let mut sources = series_source(a, &s, f.observed.points.last().map(|p| p.at));
-    if let Some(o) = official {
+    for o in &f.official {
         sources.extend(series_source(a, &o.series, o.points.first().and_then(|p| p.issued)));
     }
+    let official: Vec<_> = f
+        .official
+        .iter()
+        .map(|o| json!({"title": o.series.title, "issued": o.points.first().and_then(|p| p.issued), "values": thin(&o.points, 8).iter().map(row).collect::<Vec<_>>()}))
+        .collect();
     let data = json!({
         "station": s.place, "unit": s.unit,
-        "official_forecast": official.map(|o| json!({"issued": o.points.first().and_then(|p| p.issued), "values": thin(&o.points, 8).iter().map(row).collect::<Vec<_>>()})),
+        "official_forecasts": official,
         "local_statistical_forecast": f.local.as_ref().map(|l| json!({"model": l.model, "issued": l.issued, "mean_absolute_error": tidy(l.performance.overall.mae), "values": thin(&l.points, 8).iter().map(row).collect::<Vec<_>>()})),
         "local_unavailable": f.local_unavailable,
         "note": "The official forecast comes from the provider. The local one only continues past values and knows nothing about rain or snow."

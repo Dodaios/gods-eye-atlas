@@ -49,3 +49,12 @@ fn a_changed_schema_is_an_error() {
         assert!(parse(body.as_bytes(), Utc::now()).is_err(), "{body}");
     }
 }
+
+#[test]
+fn a_winter_day_has_mostly_zeros_and_none_of_them_is_lost() {
+    let b = parse(include_bytes!("fixtures/uvi-2026-12-22.json"), Utc::now()).unwrap();
+    assert_eq!((b.records.len(), b.rejected.len()), (PLACES.len() * 3, 0));
+    assert!(b.records.iter().filter(|r| r.value == Some(0.0)).count() > 60);
+    let today = b.records.iter().find(|r| r.source_key == "Frankfurt/Main:2026-12-22").unwrap();
+    assert_eq!(today.value, Some(1.0));
+}

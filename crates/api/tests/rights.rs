@@ -34,6 +34,7 @@ impl Connector for Two {
             kind: SeriesKind::Observation,
             place: "Kaub".into(),
             metric: "water_level".into(),
+            title: None,
             unit: "cm".into(),
             lon: Some(10.0),
             lat: Some(50.0),

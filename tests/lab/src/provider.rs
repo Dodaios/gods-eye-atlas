@@ -56,6 +56,7 @@ impl Provider {
             .route("/pegel/stations.json", get(stations))
             .route("/pegel/stations/{name}/W/measurements.json", get(levels))
             .route("/pegel/stations/{name}/WV/measurements.json", get(level_forecast))
+            .route("/pegel/stations/{name}/14TWVH/measurements.json", get(level_outlook))
             .route("/pegel/stations/{name}", get(station))
             .route("/avinor", get(flights))
             .route("/dwd/uvi.json", get(uv))
@@ -242,6 +243,20 @@ async fn level_forecast(State(p): State<Provider>, Path(name): Path<String>) -> 
         json!({"initialized": issued.to_rfc3339(), "timestamp": at.to_rfc3339(), "value": value.round(), "type": if n < 24 { "forecast" } else { "estimate" }})
     };
     p.answer("pegel", Json((1..48).map(row).collect::<Vec<_>>()))
+}
+
+async fn level_outlook(State(p): State<Provider>, Path(name): Path<String>) -> Reply {
+    let i = gauge(&name)?;
+    if i > 1 {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let issued = Utc.timestamp_opt(p.clock.now().timestamp() / 86_400 * 86_400, 0).unwrap();
+    let row = |n: i64| {
+        let at = issued + Duration::days(n);
+        let (value, spread) = ((level(i, at) + n as f64).round(), (2.0 + 6.0 * n as f64).round());
+        json!({"initialized": issued.to_rfc3339(), "timestamp": at.to_rfc3339(), "value": value, "percentile10": value - spread, "percentile90": value + 1.4 * spread, "type": "forecast"})
+    };
+    p.answer("pegel", Json((0..14).map(row).collect::<Vec<_>>()))
 }
 
 async fn flights(State(p): State<Provider>, Query(_): Query<HashMap<String, String>>) -> Reply {

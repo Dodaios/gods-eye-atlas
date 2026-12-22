@@ -65,3 +65,20 @@ fn an_airport_without_flights_is_valid() {
     assert_eq!(b.records.len(), 1);
     assert_eq!(b.records[0].value, Some(0.0));
 }
+
+/// Five flights of a real response, see `fixtures/README.md`.
+#[test]
+fn the_real_feed_is_read() {
+    let b = parse(include_bytes!("fixtures/osl-excerpt.xml"), Utc::now()).unwrap();
+    assert_eq!((b.records.len(), b.rejected.len()), (6, 0), "five flights and the airport");
+    assert_eq!(b.data_timestamp.unwrap().to_rfc3339(), "2026-12-22T11:13:28.933103+00:00");
+    let flight = |n: &str| b.records.iter().find(|r| r.attributes.get("flight_number").is_some_and(|f| f == n)).unwrap();
+    assert_eq!(
+        (flight("DY1784").attributes["status"].as_str(), flight("DY1784").attributes["delay_minutes"].as_i64()),
+        (Some("departed"), Some(17))
+    );
+    assert_eq!(flight("SK1465").attributes["status"], "not published");
+    assert_eq!(flight("WF162").attributes["via_airports"], "FDE");
+    // Early by eight minutes, which is not a delay.
+    assert_eq!(flight("BA768").attributes["delay_minutes"], -8);
+}

@@ -2578,6 +2578,8 @@ export interface components {
             /** @description The record this series belongs to, if any. */
             record_id?: string | null;
             source_id: string;
+            /** @description Tells several series of the same kind at one place apart, such as two official forecasts. */
+            title?: string | null;
             unit: string;
         };
         SeriesKind: "observation" | "official_forecast";

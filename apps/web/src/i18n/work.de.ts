@@ -566,4 +566,5 @@ export const workDe: Record<keyof typeof workEn, string> = {
   "board.notShared": "Nicht für dich freigegeben",
   "board.notSharedHelp": "Diese Karte gibt Daten einer Quelle wieder, auf die du keinen Zugriff hast.",
   "mission.traced": "die Zahlen stehen in den Quellen, die Worte sind ungeprüft",
+  "forecast.far": "Den ganzen Ausblick auf 14 Tage zeigen",
 };

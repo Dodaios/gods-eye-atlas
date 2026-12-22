@@ -70,3 +70,49 @@ async fn one_station_without_a_forecast_does_not_affect_the_others() {
     assert_eq!(b.records[0].attributes["observed_series_id"], "pegelonline:1d26e504-7f9e-480a-b52c-5932be6549ab:level");
     assert_eq!(b.rejected, ["KÖLN: no forecast published"]);
 }
+
+// --- excerpts of real responses, see `fixtures/README.md`
+
+const FORECAST: &[u8] = include_bytes!("fixtures/kaub-wv.json");
+const OUTLOOK: &[u8] = include_bytes!("fixtures/kaub-14twvh.json");
+
+#[test]
+fn a_real_station_list_is_read() {
+    let b = parse_stations(include_bytes!("fixtures/stations.json"), Utc::now()).unwrap();
+    assert_eq!((b.records.len(), b.rejected.len()), (3, 0));
+    let r = b.records.iter().find(|r| r.title == "Kaub (Rhein)").unwrap();
+    assert_eq!((r.value, r.attributes["river_km"].as_f64()), (Some(151.0), Some(546.23)));
+}
+
+#[test]
+fn the_real_forecast_turns_into_an_estimate_after_two_days() {
+    let f = parse_forecast(FORECAST).unwrap();
+    assert_eq!((f.points[0].value, f.points[0].issued), (147.0, "2026-12-22T06:00:00Z".parse().ok()));
+    assert_eq!(f.estimate_from, "2026-12-24T08:00:00Z".parse().ok());
+    assert!(f.points.iter().all(|p| p.p10.is_none() && p.p90.is_none()), "no range is published, so none is claimed");
+}
+
+#[test]
+fn the_real_outlook_has_a_median_and_its_range() {
+    let f = parse_forecast(OUTLOOK).unwrap();
+    let last = f.points.last().unwrap();
+    assert_eq!((last.p10, last.value, last.p90), (Some(114.0), 197.0, Some(314.0)));
+    assert_eq!((last.at, last.issued), ("2027-01-03T23:00:00Z".parse().unwrap(), "2026-12-21T23:00:00Z".parse().ok()));
+}
+
+#[tokio::test]
+async fn both_real_forecasts_of_a_gauge_are_kept_apart() {
+    let s = MockServer::start().await;
+    let serve = |at: &'static str, body: &'static [u8]| Mock::given(path(at)).respond_with(ResponseTemplate::new(200).set_body_bytes(body));
+    serve("/stations/KAUB/WV/measurements.json", FORECAST).mount(&s).await;
+    serve("/stations/KAUB/14TWVH/measurements.json", OUTLOOK).mount(&s).await;
+    serve("/stations/KAUB.json", include_bytes!("fixtures/kaub.json")).mount(&s).await;
+    let c = WaterForecasts::with_base_url(&s.uri(), "127.0.0.1", &["KAUB"]);
+    let http = Fetcher::new(NetworkPolicy::new(false), c.descriptor().hosts.clone(), FetcherConfig::default()).unwrap();
+    let FetchOutcome::Updated(b) = c.fetch(&FetchContext { http, now: Utc::now() }).await.unwrap() else { panic!() };
+    assert_eq!((b.records.len(), b.rejected.len()), (1, 0), "one entry on the map");
+    let series: Vec<_> = b.series.iter().map(|s| (s.series.title.as_deref().unwrap(), s.series.unit.as_str(), s.points.len())).collect();
+    assert_eq!(series, [("Short-range forecast", "cm", 5), ("Outlook for 14 days", "cm", 4)]);
+    assert!(b.series.iter().all(|s| s.series.record_id.as_ref() == Some(&b.records[0].id)));
+    assert_eq!(b.records[0].value, Some(154.0));
+}

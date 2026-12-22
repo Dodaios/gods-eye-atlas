@@ -78,3 +78,18 @@ async fn the_month_feed_fills_gaps_once_and_never_overrides_the_day_feed() {
     let FetchOutcome::Updated(b) = c.fetch(&ctx).await.unwrap() else { panic!() };
     assert_eq!(b.records.len(), 1);
 }
+
+/// Four events of the real feed, see `fixtures/README.md`.
+#[test]
+fn the_real_feed_is_read() {
+    let b = parse(include_bytes!("fixtures/all-day-excerpt.json"), Utc::now()).unwrap();
+    assert_eq!((b.records.len(), b.rejected.len()), (4, 0));
+    let strongest = b.records.iter().find(|r| r.source_key == "us7000u7qu").unwrap();
+    assert_eq!(
+        (strongest.value, strongest.unit.as_deref(), strongest.attributes["depth_km"].as_f64()),
+        (Some(5.5), Some("mb"), Some(118.503))
+    );
+    // Above sea level inside a volcano, and weaker than magnitude zero.
+    let weakest = b.records.iter().find(|r| r.source_key == "av94559288").unwrap();
+    assert_eq!((weakest.value, weakest.attributes["depth_km"].as_f64()), (Some(-0.91), Some(-0.88)));
+}

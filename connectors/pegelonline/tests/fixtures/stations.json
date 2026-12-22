@@ -1,0 +1,144 @@
+[
+ {
+  "uuid": "b6c6d5c8-e2d5-4469-8dd8-fa972ef7eaea",
+  "number": "23700200",
+  "shortname": "MAXAU",
+  "longname": "MAXAU",
+  "km": 362.327,
+  "agency": "STANDORT MANNHEIM",
+  "longitude": 8.305564,
+  "latitude": 49.038977,
+  "voiceServiceNumber": "+49 228 286527 548",
+  "water": {
+   "shortname": "RHEIN",
+   "longname": "RHEIN"
+  },
+  "timeseries": [
+   {
+    "shortname": "Q",
+    "longname": "ABFLUSS_ROHDATEN",
+    "unit": "m³/s",
+    "equidistance": 15,
+    "currentMeasurement": {
+     "timestamp": "2026-12-22T11:45:00+01:00",
+     "value": 876.0
+    }
+   },
+   {
+    "shortname": "W",
+    "longname": "WASSERSTAND ROHDATEN",
+    "unit": "cm",
+    "equidistance": 15,
+    "currentMeasurement": {
+     "timestamp": "2026-12-22T12:00:00+01:00",
+     "value": 444.0,
+     "stateMnwMhw": "normal",
+     "stateNswHsw": "normal"
+    },
+    "gaugeZero": {
+     "unit": "m. ü. NHN",
+     "value": 97.721,
+     "validFrom": "2017-07-18"
+    }
+   }
+  ]
+ },
+ {
+  "uuid": "1d26e504-7f9e-480a-b52c-5932be6549ab",
+  "number": "25700100",
+  "shortname": "KAUB",
+  "longname": "KAUB",
+  "km": 546.23,
+  "agency": "STANDORT BINGEN",
+  "longitude": 7.764962,
+  "latitude": 50.085438,
+  "voiceServiceNumber": "+49 228 286527 558",
+  "water": {
+   "shortname": "RHEIN",
+   "longname": "RHEIN"
+  },
+  "timeseries": [
+   {
+    "shortname": "Q",
+    "longname": "ABFLUSS_ROHDATEN",
+    "unit": "m³/s",
+    "equidistance": 15,
+    "currentMeasurement": {
+     "timestamp": "2026-12-22T11:45:00+01:00",
+     "value": 1180.0
+    }
+   },
+   {
+    "shortname": "W",
+    "longname": "WASSERSTAND ROHDATEN",
+    "unit": "cm",
+    "equidistance": 15,
+    "currentMeasurement": {
+     "timestamp": "2026-12-22T12:00:00+01:00",
+     "value": 151.0,
+     "stateMnwMhw": "normal",
+     "stateNswHsw": "normal"
+    },
+    "gaugeZero": {
+     "unit": "m. ü. NHN",
+     "value": 67.669,
+     "validFrom": "2019-11-01"
+    }
+   }
+  ]
+ },
+ {
+  "uuid": "a6ee8177-107b-47dd-bcfd-30960ccc6e9c",
+  "number": "2730010",
+  "shortname": "KÖLN",
+  "longname": "KÖLN",
+  "km": 688.0,
+  "agency": "STANDORT KÖLN",
+  "longitude": 6.9633,
+  "latitude": 50.936949,
+  "voiceServiceNumber": "+49 228 286527 567",
+  "water": {
+   "shortname": "RHEIN",
+   "longname": "RHEIN"
+  },
+  "timeseries": [
+   {
+    "shortname": "Q",
+    "longname": "ABFLUSS_ROHDATEN",
+    "unit": "m³/s",
+    "equidistance": 15,
+    "currentMeasurement": {
+     "timestamp": "2026-12-22T11:45:00+01:00",
+     "value": 1460.0
+    }
+   },
+   {
+    "shortname": "W",
+    "longname": "WASSERSTAND ROHDATEN",
+    "unit": "cm",
+    "equidistance": 15,
+    "currentMeasurement": {
+     "timestamp": "2026-12-22T12:00:00+01:00",
+     "value": 235.0,
+     "stateMnwMhw": "normal",
+     "stateNswHsw": "normal"
+    },
+    "gaugeZero": {
+     "unit": "m. ü. NHN",
+     "value": 35.038,
+     "validFrom": "2019-11-01"
+    }
+   },
+   {
+    "shortname": "WT",
+    "longname": "WASSERTEMPERATUR ROHDATEN",
+    "unit": "°C",
+    "equidistance": 15,
+    "currentMeasurement": {
+     "timestamp": "2026-12-22T12:00:00+01:00",
+     "value": 5.5
+    }
+   }
+  ]
+ }
+]

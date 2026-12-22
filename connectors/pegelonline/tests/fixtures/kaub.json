@@ -1,0 +1,68 @@
+{
+ "uuid": "1d26e504-7f9e-480a-b52c-5932be6549ab",
+ "number": "25700100",
+ "shortname": "KAUB",
+ "longname": "KAUB",
+ "km": 546.23,
+ "agency": "STANDORT BINGEN",
+ "longitude": 7.764962,
+ "latitude": 50.085438,
+ "voiceServiceNumber": "+49 228 286527 558",
+ "water": {
+  "shortname": "RHEIN",
+  "longname": "RHEIN"
+ },
+ "timeseries": [
+  {
+   "shortname": "Q",
+   "longname": "ABFLUSS_ROHDATEN",
+   "unit": "m³/s",
+   "equidistance": 15,
+   "currentMeasurement": {
+    "timestamp": "2026-12-22T11:45:00+01:00",
+    "value": 1180.0
+   }
+  },
+  {
+   "shortname": "W",
+   "longname": "WASSERSTAND ROHDATEN",
+   "unit": "cm",
+   "equidistance": 15,
+   "currentMeasurement": {
+    "timestamp": "2026-12-22T12:00:00+01:00",
+    "value": 151.0,
+    "stateMnwMhw": "normal",
+    "stateNswHsw": "normal"
+   },
+   "gaugeZero": {
+    "unit": "m. ü. NHN",
+    "value": 67.669,
+    "validFrom": "2019-11-01"
+   }
+  },
+  {
+   "shortname": "WV",
+   "longname": "WASSERSTANDVORHERSAGE",
+   "unit": "cm",
+   "equidistance": 120,
+   "start": "2026-12-22T07:00:00+01:00",
+   "end": "2026-12-26T07:00:00+01:00",
+   "comment": {
+    "shortDescription": "nwv-bfg",
+    "longDescription": "Vorhersagen und Abschätzungen vom: 22.12.2026 um 07:00 Uhr, Quelle: Bundesanstalt für Gewässerkunde. Weitere Informationen zur Unterscheidung von Vorhersage und Abschätzung finden Sie auf den Seiten der Bundesanstalt für Gewässerkunde"
+   }
+  },
+  {
+   "shortname": "14TWVH",
+   "longname": "14-TAGE-WASSERSTANDSVORHERSAGE",
+   "unit": "cm",
+   "equidistance": 1440,
+   "start": "2026-12-22T00:00:00+01:00",
+   "end": "2027-01-04T00:00:00+01:00",
+   "comment": {
+    "shortDescription": "14TWVH-bfg",
+    "longDescription": "Wahrscheinlichkeitsbasierte 14-Tage-Vorhersagen vom: 21.12.2026, Quelle: Bundesanstalt für Gewässerkunde. Weitere Informationen zu den wahrscheinlichkeitsbasierten 14-Tage-Vorhersagen finden Sie auf den Seiten der Bundesanstalt für Gewässerkunde."
+   }
+  }
+ ]
+}

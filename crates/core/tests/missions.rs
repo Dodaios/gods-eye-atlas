@@ -25,6 +25,7 @@ fn gauge() -> Arc<dyn Connector> {
             kind: SeriesKind::Observation,
             place: "Kaub".into(),
             metric: "water_level".into(),
+            title: None,
             unit: "cm".into(),
             lon: Some(7.76),
             lat: Some(50.09),

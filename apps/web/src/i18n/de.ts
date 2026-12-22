@@ -1,6 +1,6 @@
 import type { en } from "./en";
 
-type Names = "group" | "layer" | "metric" | "shortMetric" | "attribute" | "sourceNote";
+type Names = "seriesTitle" | "group" | "layer" | "metric" | "shortMetric" | "attribute" | "sourceNote";
 
 export const de: Record<keyof typeof en, string> & { [name: `${Names}.${string}`]: string } = {
   again: "Erneut versuchen",
@@ -193,6 +193,8 @@ export const de: Record<keyof typeof en, string> & { [name: `${Names}.${string}`
   "layer.water-forecasts": "Wasserstandsvorhersagen",
   "layer.satellite-scenes": "Satellitenaufnahmen",
   "layer.earthquakes": "Erdbeben",
+  "seriesTitle.Short-range forecast": "Kurzfristige Vorhersage",
+  "seriesTitle.Outlook for 14 days": "Ausblick auf 14 Tage",
   "metric.temperature_2m": "Temperatur in 2 m Höhe",
   "metric.precipitation_rate": "Niederschlagsrate",
   "metric.wind_speed_10m": "Windgeschwindigkeit in 10 m Höhe",
