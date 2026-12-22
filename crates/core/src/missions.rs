@@ -782,7 +782,7 @@ impl Atlas {
         sources.extend(rain.and_then(|w| w["source_id"].as_str()).map(str::to_owned));
         Ok(Outcome::Done(json!({
             "question": format!("Why was {} {} than expected?", s.place, if above { "higher" } else { "lower" }),
-            "known": format!("Measured {} {} at {}, expected between {} and {}.", latest["value"], s.unit, spoken(&latest["at"]), previous["p10"], previous["p90"]),
+            "known": format!("Measured {} {} at {}, expected between {} and {}.", short(&latest["value"]), s.unit, spoken(&latest["at"]), short(&previous["p10"]), short(&previous["p90"])),
             "looked_at": looked_at,
             "open": if s.metric == "water_level" {
                 "The reason is not known. Rain, melting snow or a lock further up, or a fault of the instrument would fit; none of it was checked here."
@@ -1198,7 +1198,13 @@ impl Atlas {
         }
         if parts["forecast"]["unexpected"] == true {
             let (p, l) = (&parts["forecast"]["previous"], &parts["data"]["latest"]);
-            let text = format!("Measured {} at {}, expected between {} and {}.", l["value"], spoken(&l["at"]), p["p10"], p["p90"]);
+            let text = format!(
+                "Measured {} at {}, expected between {} and {}.",
+                short(&l["value"]),
+                spoken(&l["at"]),
+                short(&p["p10"]),
+                short(&p["p90"])
+            );
             add(
                 "contradiction",
                 "Measurement far outside the predicted range".into(),
@@ -1348,6 +1354,11 @@ fn is_notable(parts: &Value) -> bool {
         || parts["forecast"]["unexpected"] == true
         || parts["image"].is_object()
         || parts["geospatial"]["new_events"].as_array().is_some_and(|e| !e.is_empty())
+}
+
+/// A stored number with one decimal at most. More would only look exact.
+fn short(v: &Value) -> String {
+    v.as_f64().map_or_else(|| "?".into(), |v| ((v * 10.0).round() / 10.0).to_string())
 }
 
 /// A stored time as people write it.

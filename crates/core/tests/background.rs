@@ -143,6 +143,8 @@ async fn an_unexpected_measurement_raises_an_open_question() {
     let asked = questions(&l);
     assert!(asked.len() > before, "the jump of 80 cm was not expected");
     let q = asked.iter().find(|q| q.title == "Why was Kaub higher than expected?").expect("a question about the jump");
+    let numbers = q.body.lines().next().unwrap().split(' ').filter(|w| w.contains('.') && w.trim_end_matches('.').parse::<f64>().is_ok());
+    assert!(numbers.clone().all(|n| n.trim_end_matches('.').split('.').nth(1).is_none_or(|d| d.len() == 1)), "{}", q.body);
     assert!(q.body.contains("expected between") && q.body.contains("0.8 mm/h") && q.body.contains("The reason is not known"), "{}", q.body);
     assert_eq!(q.derived_from, ["gauge", "sky"], "it repeats both sources");
     let v = l.atlas.mission(&Viewer::OPERATOR, &m.id).unwrap();

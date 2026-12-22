@@ -50,7 +50,7 @@ tried, **BLOCKED** something outside prevents it, **FAIL** does not work.
 | DONE-35 | No serious defect is known | The reviewer knows no defect of high or medium severity any more; the low ones are listed in STATUS.md | **PASS** | – |
 | DONE-36 | Licences of dependencies are documented | 651 packages named with their texts | **PASS** | – |
 | DONE-37 | Nothing has to be paid | No paid service is needed or used | **PASS** | – |
-| DONE-38 | Installation instructions are verified | Commands of README, guides and compose were run | **PASS** | git clone was tried from the working copy, not from a fresh computer |
+| DONE-38 | Installation instructions are verified | The commands of the README on a fresh copy from GitHub: after 25 seconds all seven built-in sources had delivered | **PASS** | On a computer that already had Rust, Node and pnpm |
 | DONE-39 | Ready for contributors | Guides, templates, rules for agents | **PASS** | – |
 | DONE-40 | An independent review took place | Another AI agent with its own tests, five rounds: 22, 16, 9 and 1 findings, then PASS | **PASS** | Not a person, not a security company |
 | DONE-41 | Limits are documented | STATUS.md | **PASS** | – |
@@ -74,7 +74,7 @@ tried, **BLOCKED** something outside prevents it, **FAIL** does not work.
 | USE-18 | Withdraw a dataset | Gone from tools, exports, boards and the public files | **PASS** | – |
 | USE-19 | A provider corrects a value | New version; cards say that they are outdated | **PASS** | – |
 | USE-20 | Restart during a mission | Finished steps are not repeated | **PASS** | – |
-| USE-21 | Notice something unexpected | Open question with what was known and what nobody checked | **SIMULATED** | Has not happened with real data yet |
+| USE-21 | Notice something unexpected | Open question with what was known and what nobody checked | **SIMULATED** | With real data it happened once, at Kaub, under an earlier rule that was too sensitive (one centimetre) |
 | USE-22 | Connect a data catalogue | Search, pick a file, drop a column, approve | **SIMULATED** | CKAN only; no real portal was reachable from the test machine |
 | USE-23 | Many events at once | Groups on the map, totals above 5,000 | **PASS** | – |
 | USE-24 | Little memory or a busy processor | Missions wait or run one by one; the interface goes on | **PASS** | The limits were set, the computer was not really short of memory |

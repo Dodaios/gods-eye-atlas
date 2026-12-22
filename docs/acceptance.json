@@ -345,11 +345,11 @@
   {
    "id": "DONE-38",
    "requirement": "Installation instructions are verified",
-   "actual": "Commands of README, guides and compose were run",
-   "method": "By hand",
+   "actual": "The commands of the README on a fresh copy from GitHub: after 25 seconds all seven built-in sources had delivered",
+   "method": "Run by hand; compose through check-image.sh",
    "status": "PASS",
    "evidence": "README.md",
-   "remaining_risk": "git clone was tried from the working copy, not from a fresh computer"
+   "remaining_risk": "On a computer that already had Rust, Node and pnpm"
   },
   {
    "id": "DONE-39",
@@ -565,7 +565,7 @@
    "method": "Test",
    "status": "SIMULATED",
    "evidence": "crates/core/tests/background.rs",
-   "remaining_risk": "Has not happened with real data yet"
+   "remaining_risk": "With real data it happened once, at Kaub, under an earlier rule that was too sensitive (one centimetre)"
   },
   {
    "id": "USE-22",
