@@ -683,3 +683,35 @@ fn an_old_backup_of_this_installation_is_recognised() {
     assert!(restore(&copy, &path).unwrap().same_installation);
     assert_eq!(Db::open(&path).unwrap().users().unwrap().len(), 1, "who was removed stays removed");
 }
+
+/// Nothing a person stored may keep the program from starting after an update.
+#[test]
+fn saved_views_that_exist_twice_do_not_stop_an_update() {
+    let user = |id: &str, name: &str| json!({"id": id, "name": name, "role": "analyst", "created_at": t(0)});
+    for (version, stored, kept) in [
+        (1, vec![("preferences/user:Analyst", 1), ("preferences/user:analyst", 2)], 1),
+        (4, vec![("preferences/user:Analyst", 1), ("preferences/user_1", 3)], 3),
+        (4, vec![("preferences/user:ANALYST", 1), ("preferences/user:somebody gone", 5)], 1),
+    ] {
+        let d = TempDir::new().unwrap();
+        let path = d.path().join("atlas.db");
+        {
+            let old = rusqlite::Connection::open(&path).unwrap();
+            for sql in &atlas_storage::MIGRATIONS[..version] {
+                old.execute_batch(sql).unwrap();
+            }
+            old.pragma_update(None, "user_version", version as i64).unwrap();
+            old_row(&old, "users", "user_1", &[("name", &"Analyst"), ("password_hash", &"h")], user("user_1", "Analyst"));
+            for (key, value) in &stored {
+                old.execute("INSERT INTO settings VALUES (?, ?)", rusqlite::params![key, format!("{{\"view\": {value}}}")]).unwrap();
+            }
+        }
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.setting::<serde_json::Value>("preferences/user_1").unwrap().unwrap()["view"], kept, "{stored:?}");
+        db.delete_user("user_1").unwrap();
+        drop(db);
+        let c = rusqlite::Connection::open(&path).unwrap();
+        let left: i64 = c.query_row("SELECT count(*) FROM settings WHERE key LIKE 'preferences/%'", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0, "and nothing stays of who is gone");
+    }
+}

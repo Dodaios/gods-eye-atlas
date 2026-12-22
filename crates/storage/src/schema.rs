@@ -218,7 +218,12 @@ UPDATE missions SET state = 'PAUSED', next_run_at = NULL,
 "#,
     r#"
 -- Saved views belong to an account, not to its name.
-UPDATE settings SET key = 'preferences/' || (SELECT id FROM users WHERE 'preferences/user:' || name = settings.key COLLATE NOCASE)
+-- Somebody may have both, or one for each way to write the name: what is stored under the id wins,
+-- then the exact name. What is left belonged to accounts that no longer exist.
+UPDATE OR IGNORE settings SET key = 'preferences/' || (SELECT id FROM users WHERE 'preferences/user:' || name = settings.key COLLATE BINARY)
+ WHERE EXISTS (SELECT 1 FROM users WHERE 'preferences/user:' || name = settings.key COLLATE BINARY);
+UPDATE OR IGNORE settings SET key = 'preferences/' || (SELECT id FROM users WHERE 'preferences/user:' || name = settings.key COLLATE NOCASE)
  WHERE EXISTS (SELECT 1 FROM users WHERE 'preferences/user:' || name = settings.key COLLATE NOCASE);
+DELETE FROM settings WHERE key LIKE 'preferences/user:%';
 "#,
 ];

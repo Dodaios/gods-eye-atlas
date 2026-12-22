@@ -20,7 +20,7 @@ if (pictures) await page.screenshot({ path: `${pictures}/offline-map.png` });
 assert.ok(await page.getByText("Offline", { exact: true }).first().isVisible(), "the page says that it is offline");
 
 await page.getByPlaceholder("Find a place").fill("Oslo");
-await page.getByText("Oslo").first().click();
+await page.getByRole("option", { name: /^Oslo/ }).first().click();
 await page.waitForFunction(() => document.querySelector(".map-canvas").map.getZoom() > 5, null, { timeout: 20_000 });
 for (const name of ["board", "feed", "forecasts", "graph", "agents", "sources", "integrations", "settings"]) {
   await page.goto(`${url}/#/${name}`);

@@ -410,7 +410,9 @@ impl Db {
     }
 
     pub fn delete_user(&self, id: &str) -> Result<()> {
-        self.exec("user", "DELETE FROM users WHERE id = ?", &[&id])
+        self.exec("user", "DELETE FROM users WHERE id = ?", &[&id])?;
+        self.write().execute("DELETE FROM settings WHERE key = 'preferences/' || ?", [id])?;
+        Ok(())
     }
 
     pub fn create_session(&self, token_hash: &str, user_id: &str, expires_at: Timestamp, now: Timestamp) -> Result<()> {

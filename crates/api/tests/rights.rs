@@ -339,6 +339,8 @@ async fn a_mission_stays_in_the_hands_of_whoever_started_it() {
     // A misspelled field would start something else than was meant.
     let typo = json!({"title": "K", "series_id": "open:kaub:level", "duration_hour": 2});
     assert_eq!(status(s.post("/api/v1/missions", typo).header("cookie", &ana)).await, 400);
+    let typo = json!({"title": "K", "series_id": "open:kaub:level", "budget": {"model_call": 5}});
+    assert_eq!(status(s.post("/api/v1/missions", typo).header("cookie", &ana)).await, 400, "a limit that is not one");
 }
 
 #[tokio::test]

@@ -10,7 +10,8 @@ cargo build --release -p atlas -p atlas-lab && cargo run --release -p atlas-lab 
 
 ## The server
 
-Invented earthquakes, 200 requests for each kind of question, one after another. Ranges come from three runs.
+Invented earthquakes, 200 requests for each kind of question, one after another. Times are the slowest of three
+runs.
 
 | | 1,000 | 10,000 | 100,000 | 1,000,000 |
 |---|---|---|---|---|
@@ -23,6 +24,9 @@ Invented earthquakes, 200 requests for each kind of question, one after another.
 | Whole world for the map, p95 | 13 ms | 39 ms | 140 ms | 58 ms |
 | One region for the map, p95 | 1.0 ms | 3.0 ms | 25 ms | 8.4 ms |
 | Memory | 90 MB | 108 MB | 183 MB | 369 MB |
+
+These runs had the machine to themselves. The final program was measured again while other builds kept all
+cores busy: it was up to twice as slow, with 18 ms for the text search at 100,000 records.
 
 The goal for text search was 200 ms at 100,000 records. The world is faster with a million records because
 the invented ones reach further back than the window of the layer.

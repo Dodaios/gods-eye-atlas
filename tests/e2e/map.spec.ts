@@ -52,9 +52,10 @@ test("filters, layers and time change what is listed", async ({ page, lab }) => 
   const all = await count();
   await layers(page).getByRole("combobox", { name: "Magnitude from" }).selectOption("4.5");
   await expect.poll(count).toBeLessThan(all / 3);
+  const week = await count();
   await page.getByText("30 days", { exact: true }).click();
-  const month = await count();
-  await expect.poll(count).toBeGreaterThanOrEqual(month);
+  // While the layer loads there is no number, so only the comparison is waited for.
+  await expect.poll(count).toBeGreaterThanOrEqual(week);
   await layers(page).getByRole("switch", { name: "Earthquakes" }).click();
   await expect(layers(page).getByRole("switch", { name: "Earthquakes" })).toHaveAttribute("aria-checked", "false");
   await expect(panel(page).getByText(/^M \d/)).toHaveCount(0);

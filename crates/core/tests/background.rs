@@ -307,19 +307,30 @@ async fn sources_that_disagree_are_both_shown() {
 /// Pausing holds, even for a mission that was already waiting for its turn.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_mission_paused_while_it_waits_for_its_turn_stays_paused() {
+    // Whoever is first waits a while for an answer, and with a busy processor all others for the first.
+    let server = MockServer::start().await;
+    let slow = ResponseTemplate::new(200).set_body_json(json!({"pages": []})).set_delay(std::time::Duration::from_secs(1));
+    Mock::given(path("/search/page")).respond_with(slow).mount(&server).await;
     let computer = calm();
     let l = open_on(computer.clone(), TempDir::new().unwrap(), SimClock::new(start()), vec![gauge()]);
     l.atlas.tick().await;
-    computer.0.lock().unwrap().cpu_percent = 99.0; // One after another.
-    let ids: Vec<_> = (0..6).map(|i| l.atlas.create_mission(draft(&format!("{i}")), &Caller::Operator).unwrap().id).collect();
+    l.atlas.set_research_settings(ResearchSettings { enabled: true, base_url: server.uri() }, "ada").unwrap();
+    computer.0.lock().unwrap().cpu_percent = 99.0;
+    let research = |i: i32| MissionDraft { allow_research: true, ..draft(&i.to_string()) };
+    let ids: Vec<_> = (0..3).map(|i| l.atlas.create_mission(research(i), &Caller::Operator).unwrap().id).collect();
     let atlas = l.atlas.clone();
     let turn = tokio::spawn(async move { atlas.tick().await });
-    let last = ids.last().unwrap();
-    l.atlas.pause_mission(&Viewer::OPERATOR, last, "ada").unwrap();
+    while server.received_requests().await.unwrap().is_empty() {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let now = |id: &String| l.atlas.mission(&Viewer::OPERATOR, id).unwrap().mission;
+    let waiting = ids.iter().find(|id| now(id).cycle == 0).expect("one after another").clone();
+    l.atlas.pause_mission(&Viewer::OPERATOR, &waiting, "ada").unwrap();
     turn.await.unwrap();
-    let states: Vec<_> = ids.iter().map(|id| l.atlas.mission(&Viewer::OPERATOR, id).unwrap().mission).map(|m| (m.state, m.cycle)).collect();
-    assert_eq!(states[5], (MissionState::Paused, 0));
-    assert!(states[..5].iter().all(|s| *s == (MissionState::Waiting, 1)), "{states:?}");
+    for id in &ids {
+        let expected = if *id == waiting { (MissionState::Paused, 0) } else { (MissionState::Waiting, 1) };
+        assert_eq!((now(id).state, now(id).cycle), expected);
+    }
 }
 
 #[tokio::test]

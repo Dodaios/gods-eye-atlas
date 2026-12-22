@@ -12,7 +12,8 @@ Only a person releases. No workflow publishes anything because of a commit.
 - [ ] A database of the previous version opens, and its approved integrations still run
 - [ ] Push the tag `v<version>`; `release.yml` builds packages, checksums and a list of parts as a **draft**
 - [ ] Install each package on a real computer: start, map, restart, offline, remove
-- [ ] Publish the draft. This also builds the server image (`image.yml`)
+- [ ] Publish the draft. This also sends the server image of the release to the registry of the repository
+      (`image.yml`)
 - [ ] If wanted, start `pages.yml` by hand
 
 ## Signing

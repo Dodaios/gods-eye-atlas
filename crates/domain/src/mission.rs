@@ -26,7 +26,7 @@ impl MissionState {
 
 /// Upper limits set by the operator. Agents can spend a budget but have no way to raise it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct MissionBudget {
     pub searches: u32,
     pub documents: u32,

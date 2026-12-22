@@ -31,6 +31,7 @@ impl Atlas {
         // The provider's word on the type is not enough: this is served from our own address.
         let kind = image_type(&body).ok_or_else(|| AtlasError::Unavailable("the preview is not an image".into()))?;
         if tokio::fs::create_dir_all(&dir).await.is_ok() {
+            let _ = atlas_storage::private_file(&file);
             let _ = tokio::fs::write(&file, &body).await;
         }
         Ok((body, kind))
