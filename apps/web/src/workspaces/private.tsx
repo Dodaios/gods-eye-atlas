@@ -26,6 +26,7 @@ import { MapWorkspace } from "./MapWorkspace";
 import type { Workspace } from "./types";
 
 export { RecordActions } from "./RecordActions";
+export { Review } from "./Review";
 export { Gate } from "./SignIn";
 
 addTexts({ en: workEn, de: workDe });

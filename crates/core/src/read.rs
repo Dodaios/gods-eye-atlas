@@ -164,6 +164,12 @@ pub struct LayerView {
     pub state: SourceState,
     pub coverage: Coverage,
     pub simulated: bool,
+    /// The layer is filled for the part of the Earth being looked at; see `/layers/{id}/look`.
+    pub on_demand: bool,
+    /// Whether earlier states can be shown.
+    pub has_history: bool,
+    /// The source is off until somebody has read its conditions and switched it on.
+    pub needs_review: bool,
 }
 
 /// Why a layer looks the way it does. An empty map is never left unexplained.
@@ -180,6 +186,8 @@ pub enum LayerNote {
     SourceDisabled,
     /// Nothing was stored for that time.
     NoHistory,
+    /// The source is one of which the past is not kept, on purpose or because of its size.
+    NotKept,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
@@ -255,7 +263,7 @@ impl Atlas {
         self.may_see(viewer, source_id) && self.descriptor(source_id).is_ok_and(|d| viewer.reveals(&d.policy, field))
     }
 
-    fn visible_sources(&self, viewer: &Viewer) -> Vec<SourceDescriptor> {
+    pub(crate) fn visible_sources(&self, viewer: &Viewer) -> Vec<SourceDescriptor> {
         let all = self.entries().into_iter().map(|e| e.connector.descriptor().clone());
         all.filter(|d| self.may_see(viewer, &d.id)).collect()
     }
@@ -358,6 +366,9 @@ impl Atlas {
     }
 
     pub fn record(&self, viewer: &Viewer, id: &str) -> Result<RecordView> {
+        if let Some(moving) = self.moving_record(viewer, id) {
+            return moving;
+        }
         let hit = self.0.db.record(id)?;
         self.check(viewer, &hit.record.source_id)?;
         self.view(viewer, hit)
@@ -387,6 +398,9 @@ impl Atlas {
                     state,
                     coverage: d.coverage.clone(),
                     simulated: d.simulated,
+                    on_demand: d.on_demand.is_some(),
+                    has_history: d.keeps == Keeps::Versions,
+                    needs_review: d.lifecycle == Lifecycle::RequiresReview && !self.health(&d.id)?.enabled,
                 });
             }
         }
@@ -397,6 +411,9 @@ impl Atlas {
         let d = self.visible_sources(viewer).into_iter().find(|d| d.layers.iter().any(|l| l.id == layer_id));
         let d = d.ok_or_else(|| AtlasError::NotFound(format!("layer {layer_id}")))?;
         let spec = d.layers.iter().find(|l| l.id == layer_id).cloned().expect("found above");
+        if d.keeps == Keeps::Nothing {
+            return self.moving_layer(&d, &spec, q);
+        }
         let at = q.at.unwrap_or_else(|| self.now());
         let window = q.window_hours.or(spec.window_hours);
         let f = RecordFilter {
@@ -434,6 +451,7 @@ impl Atlas {
             SourceState::Pending => LayerNote::AwaitingFirstRefresh,
             SourceState::Unavailable => LayerNote::SourceUnavailable,
             _ if outside => LayerNote::NoCoverage,
+            _ if q.at.is_some() && d.keeps != Keeps::Versions => LayerNote::NotKept,
             _ if q.at.is_some() && (deleted || time_basis == TimeBasis::EventChronology) => LayerNote::NoHistory,
             // Switched off before anything was ever stored.
             SourceState::Offline if self.status(&d)?.last_success.is_none() => LayerNote::SourceUnavailable,
@@ -520,11 +538,11 @@ fn overlaps(a: &BBox, b: &BBox) -> bool {
 }
 
 /// The few properties the map needs to draw and label a record; the rest is loaded on selection.
-fn feature(v: &RecordView) -> Option<Value> {
+pub(crate) fn feature(v: &RecordView) -> Option<Value> {
     let r = &v.record;
     let geometry = r.geometry.as_ref()?;
     let mut p = json!({"id": r.id, "title": r.title, "value": r.value, "unit": r.unit, "t": r.event_time.timestamp_millis(), "revision": v.revision});
-    for key in ["trend", "state"] {
+    for key in ["trend", "state", "heading"] {
         if let Some(a) = r.attributes.get(key) {
             p[key] = a.clone();
         }

@@ -11,7 +11,8 @@ import { type Text, useText } from "../i18n";
 import type { DataFeature } from "../map/dataLayers";
 import { imageCorners } from "../map/scene";
 import { Ago, Button, Empty, Facts, Mark, Outside, Problem, State, useNow } from "../ui";
-import { readable } from "./words";
+import { Camera } from "./Camera";
+import { readable, titled } from "./words";
 
 const LISTED = 80;
 
@@ -77,7 +78,7 @@ function pick(loaded: LoadedLayer[], wanted: (f: DataFeature) => boolean): Item[
     .sort((a, b) => (b.feature.properties.t ?? 0) - (a.feature.properties.t ?? 0));
 }
 
-function inside(f: DataFeature, [west, south, east, north]: Bounds): boolean {
+export function inside(f: DataFeature, [west, south, east, north]: Bounds): boolean {
   let c: unknown = "coordinates" in f.geometry ? f.geometry.coordinates : undefined;
   while (Array.isArray(c) && Array.isArray(c[0])) c = c[0];
   if (!Array.isArray(c)) return false;
@@ -88,14 +89,23 @@ function inside(f: DataFeature, [west, south, east, north]: Bounds): boolean {
 
 function InView({ loaded, bounds }: { loaded: LoadedLayer[]; bounds?: Bounds }) {
   const { t } = useText();
-  const items = useMemo(() => pick(loaded, (f) => !bounds || inside(f, bounds)), [loaded, bounds]);
+  const groups = useMemo(
+    () =>
+      loaded
+        .map((l) => ({ view: l.view, items: pick([l], (f) => !bounds || inside(f, bounds)) }))
+        .filter((g) => g.items.length > 0)
+        .sort((a, b) => rank(a.view) - rank(b.view)),
+    [loaded, bounds],
+  );
   const silent = loaded.filter((l) => l.data?.note === "source_unavailable").map((l) => l.view.source_name);
   return (
     <div className="detail">
       <h2>{t("panel.inView")}</h2>
       {loaded.some((l) => l.data?.binned) && <p className="quiet">{t("panel.binned")}</p>}
-      {items.length > 0 && <FeatureList items={items} />}
-      {items.length === 0 && !loaded.some((l) => l.data?.binned) && (
+      {groups.map((g) => (
+        <LayerInView key={g.view.id} view={g.view} items={g.items} alone={groups.length === 1} />
+      ))}
+      {groups.length === 0 && !loaded.some((l) => l.data?.binned) && (
         <Empty title={t("panel.inViewNone")}>{t("panel.inViewHelp")}</Empty>
       )}
       {silent.length > 0 && (
@@ -107,45 +117,94 @@ function InView({ loaded, bounds }: { loaded: LoadedLayer[]; bounds?: Bounds }) 
   );
 }
 
+/** What may concern people comes first, and the many aircraft do not push everything else away. */
+const ORDER = ["Warnings", "Natural events", "Cameras", "Weather", "Environment", "Hydrology", "Transportation"];
+const rank = (v: LayerView) => (ORDER.indexOf(v.group) + 1 || ORDER.length + 1) * 10 - (v.kind === "disaster" ? 1 : 0);
+const FEW = 4;
+
+/** Levels that are words and not numbers. */
+const LEVEL: Record<string, string[]> = {
+  warning: ["", "Minor", "Moderate", "Severe", "Extreme"],
+  disaster: ["", "Green", "Orange", "Red"],
+};
+const levelOf = (kind: string, value?: number | null) => (value == null ? undefined : LEVEL[kind]?.[value]);
+
+function LayerInView({ view, items, alone }: { view: LayerView; items: Item[]; alone: boolean }) {
+  const { t, name, number } = useText();
+  const [all, setAll] = useState(false);
+  const open = alone || all;
+  return (
+    <section className="in-view">
+      <h3>
+        <Mark style={view.style} />
+        <span>{name("layer", view.id, view.title)}</span>
+        <small>{number(items.length, 0)}</small>
+      </h3>
+      <FeatureList items={items} most={open ? LISTED : FEW} />
+      {!alone && items.length > FEW && (
+        <button type="button" className="link" aria-expanded={all} onClick={() => setAll(!all)}>
+          {t(all ? "panel.fewer" : "panel.all")}
+        </button>
+      )}
+    </section>
+  );
+}
+
 function colourOf(view: LayerView, value?: number | null): string {
   const steps = (view.style.color_by_value ?? []) as [number, string][];
   return steps.findLast(([from]) => value != null && value >= from)?.[1] ?? view.style.color;
 }
 
-function FeatureList({ items }: { items: Item[] }) {
-  const { t, number } = useText();
+function FeatureList({ items, most = LISTED }: { items: Item[]; most?: number }) {
+  const { t, name, number } = useText();
   const select = useStore((s) => s.select);
+  const level = (view: LayerView, value?: number | null) => {
+    const word = levelOf(view.kind, value);
+    return word && <b>{name("value", word, word)}</b>;
+  };
   return (
     <>
       <ul className="feature-list">
-        {items.slice(0, LISTED).map(({ feature: { properties: p }, view }) => (
+        {items.slice(0, most).map(({ feature: { properties: p }, view }) => (
           <li key={p.id}>
             <button type="button" onClick={() => select({ type: "record", id: String(p.id) })}>
               <Mark style={view.style} colour={colourOf(view, p.value)} />
               <span>
-                {p.title}
-                {p.t && (
+                {titled(p.title ?? "", name)}
+                {p.t && view.kind !== "camera" && (
                   <small>
                     <Ago at={p.t} />
                   </small>
                 )}
               </span>
-              {typeof p.value === "number" && (
-                <b>
-                  {number(p.value)} <small>{p.unit}</small>
-                </b>
-              )}
+              {level(view, p.value) ??
+                (typeof p.value === "number" && (
+                  <b>
+                    {number(p.value)} <small>{p.unit}</small>
+                  </b>
+                ))}
             </button>
           </li>
         ))}
       </ul>
-      {items.length > LISTED && <p className="quiet">{t("panel.first", { n: LISTED, total: number(items.length, 0) })}</p>}
+      {most === LISTED && items.length > LISTED && (
+        <p className="quiet">{t("panel.first", { n: LISTED, total: number(items.length, 0) })}</p>
+      )}
     </>
   );
 }
 
 /** Only connects entries with each other and says nothing to people. */
-const INTERNAL = new Set(["series_id", "observed_series_id", "status_code", "image_corners"]);
+const INTERNAL = new Set([
+  "series_id",
+  "observed_series_id",
+  "status_code",
+  "image_corners",
+  "picture_url",
+  "views",
+  "picture_every_secs",
+  "official_page",
+]);
 
 /** A value of unknown kind as plain text. It comes from outside, so it is never treated as markup. */
 function plain(value: unknown, text: Text): ReactNode {
@@ -156,7 +215,8 @@ function plain(value: unknown, text: Text): ReactNode {
     if (/^https?:\/\//.test(value)) return <Outside href={value}>{new URL(value).hostname}</Outside>;
     return text.name("value", value, value);
   }
-  if (Array.isArray(value)) return value.every((v) => typeof v !== "object") ? value.join(", ") : `${value.length}`;
+  if (Array.isArray(value))
+    return value.every((v) => typeof v !== "object") ? value.map((v) => plain(v, text)).join(", ") : `${value.length}`;
   return undefined;
 }
 
@@ -173,7 +233,8 @@ function RecordDetails({ id, loaded }: { id: string; loaded: LoadedLayer[] }) {
   const attributes = Object.entries(r.attributes ?? {}).flatMap(([k, v]) =>
     INTERNAL.has(k) ? [] : [[name("attribute", k, readable(k)), plain(v, text)] as [string, ReactNode]],
   );
-  const preview = reader.preview(r);
+  const camera = r.kind === "camera";
+  const preview = !camera && reader.preview(r);
   return (
     <article>
       <header className="record-head">
@@ -182,20 +243,24 @@ function RecordDetails({ id, loaded }: { id: string; loaded: LoadedLayer[] }) {
           {name("kind", r.kind, readable(r.kind))}
           {source && <State state={source.status.state} />}
         </p>
-        <h2>{r.title}</h2>
+        <h2>{titled(r.title, name)}</h2>
         {r.status === "withdrawn" && <p className="warning">{t("record.withdrawn")}</p>}
-        {typeof r.value === "number" && (
+        {typeof r.value === "number" && !LEVEL[r.kind] && (
           <p className="big">
             {number(r.value, 2)} <span>{r.unit}</span>
             {typeof r.uncertainty === "number" && <small>± {number(r.uncertainty, 2)}</small>}
           </p>
         )}
-        <p className="quiet">
-          {full(r.event_time)} · <Ago at={r.event_time} />
-        </p>
+        {!camera && (
+          <p className="quiet">
+            {full(r.event_time)} · <Ago at={r.event_time} />
+          </p>
+        )}
         {r.summary && <p>{r.summary}</p>}
       </header>
-      <RecordActions record={r} />
+      {camera && <Camera key={r.id} record={r} />}
+      {/* What moves is not kept, so it cannot be put on a board either. */}
+      {r.kind !== "aircraft" && <RecordActions record={r} />}
       {preview && <Preview src={preview} corners={r.attributes?.image_corners} />}
       <RecordSeries record={r} />
       {attributes.length > 0 && (

@@ -18,7 +18,8 @@ import { useStore } from "../app/store";
 import { type LoadedLayer, useRecord } from "../data/queries";
 import type { GridView } from "../data/schema";
 import { useText } from "../i18n";
-import { BELOW_LABELS, BELOW_LINES, basemap, MAP, SANS, SERIF } from "./basemap";
+import { titled } from "../panels/words";
+import { BELOW_LABELS, BELOW_LINES, basemap, type Detail, MAP, SANS, SERIF } from "./basemap";
 import { ownerOf, type Properties, syncLayers, targets } from "./dataLayers";
 import type { Frame } from "./frame";
 import { drawMark, markName } from "./marks";
@@ -39,6 +40,9 @@ const wholeEarth = (space: HTMLElement, globe: boolean) =>
   Math.log2(
     globe ? (Math.min(space.clientWidth, space.clientHeight) * 0.86 * Math.PI) / 512 : Math.max(320, space.clientWidth) / 512,
   );
+/** The outlines that come with the program have nothing more to show beyond this. */
+const PLAIN_ZOOM = 12;
+const STREET_ZOOM = 18;
 const arrowSpacing = (zoom: number) => (zoom < 2 ? 6 : zoom < 3 ? 4 : zoom < 4.5 ? 2 : 1);
 
 type Props = {
@@ -47,11 +51,15 @@ type Props = {
   /** Several entries at one place were chosen. */
   onGroup: (ids: string[]) => void;
   onMove: (bounds: Frame, zoom: number) => void;
+  /** Whether streets and the daily satellite picture can be asked for. */
+  detail?: Detail;
   /** Shows this part of the Earth instead of the part looked at last. */
   frame?: Frame;
 };
 
-export function WorldMap({ layers, fields, onGroup, onMove, frame: framed }: Props) {
+const PLAIN: Detail = { streets: false, satellite: false };
+
+export function WorldMap({ layers, fields, onGroup, onMove, detail = PLAIN, frame: framed }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibre>(undefined);
   const drawn = useRef(new Map());
@@ -81,8 +89,7 @@ export function WorldMap({ layers, fields, onGroup, onMove, frame: framed }: Pro
       center: [camera.lon, camera.lat],
       zoom: camera.zoom,
       minZoom: own.current ? 0.6 : 0,
-      // The offline map has nothing more to show beyond this.
-      maxZoom: 12,
+      maxZoom: PLAIN_ZOOM,
       attributionControl: false,
       // Nothing on this map is tilted, so two fingers can keep their usual meaning.
       maxPitch: 0,
@@ -164,6 +171,7 @@ export function WorldMap({ layers, fields, onGroup, onMove, frame: framed }: Pro
     };
   }, []);
 
+  const { streets, satellite } = detail;
   // The style carries the language of the names, so another language is another style.
   useEffect(() => {
     const m = map.current;
@@ -172,7 +180,8 @@ export function WorldMap({ layers, fields, onGroup, onMove, frame: framed }: Pro
     const apply = () => {
       if (!current) return;
       drawn.current.clear();
-      m.setStyle(basemap(language), { diff: false });
+      m.setMaxZoom(streets ? STREET_ZOOM : PLAIN_ZOOM);
+      m.setStyle(basemap(language, { streets, satellite }), { diff: false });
       m.once("style.load", () => {
         if (!current) return;
         addWeather(m);
@@ -204,7 +213,7 @@ export function WorldMap({ layers, fields, onGroup, onMove, frame: framed }: Pro
     return () => {
       current = false;
     };
-  }, [language]);
+  }, [language, streets, satellite]);
 
   const projected = useRef(globe);
   useEffect(() => {
@@ -342,7 +351,7 @@ function describe(found: MapGeoJSONFeature[], point: { x: number; y: number }, t
   );
   return {
     ...at,
-    title: p.title ?? "",
+    title: titled(p.title ?? "", text.name),
     value: typeof p.value === "number" ? `${text.number(p.value)} ${p.unit ?? ""}`.trim() : undefined,
     time: p.t ? text.full(p.t) : undefined,
     more: others.size,
@@ -364,7 +373,14 @@ function addWeather(m: MapLibre) {
     ],
   });
   m.addLayer(
-    { id: "field", type: "raster", source: "field", layout: { visibility: "none" }, paint: { "raster-fade-duration": 0 } },
+    {
+      id: "field",
+      type: "raster",
+      source: "field",
+      layout: { visibility: "none" },
+      // One value for a hundred kilometres says nothing about a street.
+      paint: { "raster-fade-duration": 0, "raster-opacity": ["interpolate", ["linear"], ["zoom"], 5.5, 1, 8, 0.12] },
+    },
     BELOW_LINES,
   );
   m.addSource("isobars", { type: "geojson", data: none });

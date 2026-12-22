@@ -135,5 +135,10 @@ fn offline_means_no_request_and_the_description_is_complete() {
     let api: Value = serde_json::from_str(&ok(d.path(), &["openapi"], "")).unwrap();
     assert!(api["openapi"].as_str().unwrap().starts_with("3.1") && api["paths"].as_object().unwrap().len() > 40);
     let sources = ok(d.path(), &["sources"], "");
-    assert_eq!(sources.lines().filter(|l| l.contains("PENDING\t0 records")).count(), sources.lines().count(), "{sources}");
+    // Everything waits for its first data, except for what waits for somebody to read its conditions.
+    for l in sources.lines() {
+        let state = if l.starts_with("nyc-cameras\t") { "DISABLED" } else { "PENDING" };
+        assert!(l.contains(&format!("{state}\t0 records")), "{sources}");
+    }
+    assert!(sources.lines().count() > 20, "{sources}");
 }

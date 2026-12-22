@@ -10,7 +10,9 @@ default-run = "atlas-lab"
 [dependencies]
 atlas-api.workspace = true
 atlas-connector.workspace = true
+atlas-connector-aircraft.workspace = true
 atlas-connector-avinor.workspace = true
+atlas-connector-cameras.workspace = true
 atlas-connector-dwd-uvi.workspace = true
 atlas-connector-noaa-gfs.workspace = true
 atlas-connector-pegelonline.workspace = true

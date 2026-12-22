@@ -1,7 +1,12 @@
-import { clickAt, expect, type Lab, mapReady, onMap, record, test } from "./lab";
+import { clickAt, expect, type Lab, lookAt, mapReady, onMap, record, test } from "./lab";
 
 const layers = (page: import("@playwright/test").Page) => page.getByRole("complementary", { name: "Layers" });
 const panel = (page: import("@playwright/test").Page) => page.getByRole("complementary", { name: "In view" });
+
+const layerRow = (page: import("@playwright/test").Page, name: string) =>
+  layers(page).locator(".layer-group li").filter({ hasText: name });
+/** Close enough for everything that airports report. */
+const NORWAY: [number, number] = [10.5, 60.5];
 
 test("the first screen is the world map with data, without an account @engines", async ({ page, lab }) => {
   await page.goto(lab.url);
@@ -11,7 +16,8 @@ test("the first screen is the world map with data, without an account @engines",
   // Invented data never looks like a live source.
   await expect(layers(page).getByText("Simulated").first()).toBeVisible();
   await expect(page.getByText("Live", { exact: true })).toHaveCount(0);
-  await expect(panel(page).getByText("Oslo Gardermoen (OSL)")).toBeVisible();
+  await expect(layerRow(page, "Earthquakes")).toContainText(/\d+ entries/);
+  await expect(panel(page).getByText(/^M \d/).first()).toBeVisible();
   // The canvas really shows something: many different colours.
   const picture = await page.locator(".map-canvas").screenshot();
   expect(picture.length).toBeGreaterThan(60_000);
@@ -46,8 +52,9 @@ test("a place is found offline and the map goes there", async ({ page, lab }) =>
 test("filters, layers and time change what is listed", async ({ page, lab }) => {
   await page.goto(lab.url);
   await mapReady(page);
-  const count = async () =>
-    Number(/(\d+) entr/.exec((await layers(page).locator("li").filter({ hasText: "Earthquakes" }).innerText()) ?? "")?.[1]);
+  // From afar only strong earthquakes are shown, from here on all of them.
+  await lookAt(page, [142, 38], 6);
+  const count = async () => Number(/(\d+) entr/.exec((await layerRow(page, "Earthquakes").innerText()) ?? "")?.[1]);
   await expect.poll(count).toBeGreaterThan(50);
   const all = await count();
   await layers(page).getByRole("combobox", { name: "Magnitude from" }).selectOption("4.5");
@@ -126,7 +133,8 @@ for (const fault of ["down", "malformed"] as const)
       expect(await earthquakes(lab)).toBe(before);
       await page.goto(`${lab.url}/#/map`);
       await mapReady(page);
-      await expect(layers(page).locator("li").filter({ hasText: "Earthquakes" })).toContainText(/\d+ entries/);
+      await expect(layerRow(page, "Earthquakes")).toContainText(/\d+ entries/);
+      await lookAt(page, NORWAY, 5);
       // Other sources are not affected.
       await expect(panel(page).getByText("Oslo Gardermoen (OSL)")).toBeVisible();
     } finally {
@@ -140,6 +148,7 @@ for (const fault of ["down", "malformed"] as const)
 test("an airport shows the weather there and names no cause", async ({ page, lab }) => {
   await page.goto(lab.url);
   await mapReady(page);
+  await lookAt(page, NORWAY, 5);
   await panel(page).getByText("Oslo Gardermoen (OSL)").click();
   const beside = panel(page)
     .locator("section")

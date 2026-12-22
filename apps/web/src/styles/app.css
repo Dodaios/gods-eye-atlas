@@ -650,7 +650,18 @@ dialog > header {
   text-decoration: none;
   pointer-events: auto;
 }
-.credits a:hover {
+.credits button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  line-height: 24px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.credits a:hover,
+.credits button:hover {
   text-decoration: underline;
 }
 
@@ -1268,4 +1279,74 @@ td {
 .about-source + .about-source {
   border-top: 1px solid var(--line);
   padding-top: 20px;
+}
+
+/* The distances the map can be looked at from. */
+.levels {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.levels li {
+  display: grid;
+  grid-template-columns: 78px 1fr;
+  gap: 8px;
+  align-items: baseline;
+  padding: 5px 6px;
+  border-radius: 6px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+.levels li[aria-current] {
+  background: var(--raise);
+  color: var(--ink);
+}
+.levels button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.row-switch.satellite {
+  padding: 12px 14px;
+  border-top: 1px solid var(--line);
+}
+.row-switch.satellite small {
+  display: block;
+  color: var(--ink-3);
+}
+.camera img {
+  min-height: 120px;
+  background: var(--bg);
+}
+
+/* What is in view, one block for each layer. */
+.in-view h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 14px 0 2px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+.in-view h3 span {
+  flex: 1;
+}
+.in-view .link {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }

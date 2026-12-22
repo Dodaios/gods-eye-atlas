@@ -1,0 +1,170 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -69.766,
+     8.664
+    ]
+   },
+   "properties": {
+    "eventtype": "DR",
+    "eventid": 1023877,
+    "episodeid": 18,
+    "eventname": "Northern South America, Panama Isthmus-2026",
+    "name": "Drought in Aruba, Bolivia, Brazil, Colombia, , Guyana, Panama, Peru, Suriname, Venezuela",
+    "description": "Drought in Aruba, Bolivia, Brazil, Colombia, , Guyana, Panama, Peru, Suriname, Venezuela",
+    "url": {
+     "geometry": "https://www.gdacs.org/gdacsapi/api/polygons/getgeometry?eventtype=DR&eventid=1023877&episodeid=18",
+     "report": "https://www.gdacs.org/report.aspx?eventid=1023877&episodeid=18&eventtype=DR",
+     "details": "https://www.gdacs.org/gdacsapi/api/events/geteventdata?eventtype=DR&eventid=1023877"
+    },
+    "alertlevel": "Orange",
+    "alertscore": 2,
+    "episodealertlevel": "Orange",
+    "episodealertscore": 1.25,
+    "istemporary": "false",
+    "iscurrent": "false",
+    "country": "Aruba, Bolivia, Brazil, Colombia, , Guyana, Panama, Peru, Suriname, Venezuela",
+    "fromdate": "2022-09-21T00:00:00",
+    "todate": "2026-12-22T08:37:55",
+    "datemodified": "2026-12-22T08:37:56",
+    "iso3": "ABW",
+    "source": "GDO",
+    "sourceid": "",
+    "severitydata": {
+     "severity": 1596016.0,
+     "severitytext": "Medium impact for agricultural drought in 1596016 km2",
+     "severityunit": "km2"
+    }
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     43.7259,
+     38.91
+    ]
+   },
+   "properties": {
+    "eventtype": "EQ",
+    "eventid": 1583419,
+    "episodeid": 1753424,
+    "eventname": "",
+    "name": "Earthquake in Turkey",
+    "description": "Earthquake in Turkey",
+    "url": {
+     "geometry": "https://www.gdacs.org/gdacsapi/api/polygons/getgeometry?eventtype=EQ&eventid=1583419&episodeid=1753424",
+     "report": "https://www.gdacs.org/report.aspx?eventid=1583419&episodeid=1753424&eventtype=EQ",
+     "details": "https://www.gdacs.org/gdacsapi/api/events/geteventdata?eventtype=EQ&eventid=1583419"
+    },
+    "alertlevel": "Orange",
+    "alertscore": 2,
+    "episodealertlevel": "Orange",
+    "episodealertscore": 1.39780118506517,
+    "istemporary": "false",
+    "iscurrent": "true",
+    "country": "Turkey",
+    "fromdate": "2026-12-19T21:36:22",
+    "todate": "2026-12-19T21:36:22",
+    "datemodified": "2026-12-21T03:03:10",
+    "iso3": "TUR",
+    "source": "NEIC",
+    "sourceid": "",
+    "severitydata": {
+     "severity": 5.8,
+     "severitytext": "Magnitude 5.8M, Depth:10km",
+     "severityunit": "M"
+    }
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -80.769,
+     7.5868
+    ]
+   },
+   "properties": {
+    "eventtype": "EQ",
+    "eventid": 1570339,
+    "episodeid": 1738684,
+    "eventname": "",
+    "name": "Earthquake in Panama",
+    "description": "Earthquake in Panama",
+    "url": {
+     "geometry": "https://www.gdacs.org/gdacsapi/api/polygons/getgeometry?eventtype=EQ&eventid=1570339&episodeid=1738684",
+     "report": "https://www.gdacs.org/report.aspx?eventid=1570339&episodeid=1738684&eventtype=EQ",
+     "details": "https://www.gdacs.org/gdacsapi/api/events/geteventdata?eventtype=EQ&eventid=1570339"
+    },
+    "alertlevel": "Orange",
+    "alertscore": 2,
+    "episodealertlevel": "Orange",
+    "episodealertscore": 1.42777390096292,
+    "istemporary": "false",
+    "iscurrent": "false",
+    "country": "Panama",
+    "fromdate": "2026-10-09T17:56:06",
+    "todate": "2026-10-09T17:56:06",
+    "datemodified": "2026-12-09T10:43:05",
+    "iso3": "PAN",
+    "source": "NEIC",
+    "sourceid": "",
+    "severitydata": {
+     "severity": 7.7,
+     "severitytext": "Magnitude 7.7M, Depth:12.647km",
+     "severityunit": "M"
+    }
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     105.4233,
+     -6.1009
+    ]
+   },
+   "properties": {
+    "eventtype": "VO",
+    "eventid": 1000148,
+    "episodeid": 2,
+    "eventname": "Krakatau",
+    "name": "Eruption  Krakatau",
+    "description": "Eruption  Krakatau",
+    "url": {
+     "geometry": "https://www.gdacs.org/gdacsapi/api/polygons/getgeometry?eventtype=VO&eventid=1000148&episodeid=2",
+     "report": "https://www.gdacs.org/report.aspx?eventid=1000148&episodeid=2&eventtype=VO",
+     "details": "https://www.gdacs.org/gdacsapi/api/events/geteventdata?eventtype=VO&eventid=1000148"
+    },
+    "alertlevel": "Orange",
+    "alertscore": 2,
+    "episodealertlevel": "Orange",
+    "episodealertscore": 1.5,
+    "istemporary": "false",
+    "iscurrent": "false",
+    "country": "Indonesia",
+    "fromdate": "2026-09-04T21:00:00",
+    "todate": "2026-09-05T14:30:00",
+    "datemodified": "2026-11-26T10:26:03.81",
+    "iso3": "IDN",
+    "source": "DARWIN",
+    "sourceid": "",
+    "severitydata": {
+     "severity": 0.0,
+     "severitytext": "",
+     "severityunit": ""
+    }
+   }
+  }
+ ],
+ "bbox": null
+}

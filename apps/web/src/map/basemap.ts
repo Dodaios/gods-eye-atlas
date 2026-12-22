@@ -1,4 +1,5 @@
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
+import { ground, STREETS_FROM, satelliteSource, streetLabels, streetSource, streets } from "./streets";
 
 /** The colours of the map. The interface around it uses the same family (see app.css). */
 export const MAP = {
@@ -29,7 +30,12 @@ export const BELOW_LABELS = "marine-labels";
 
 const tiles = { source: "world" } as const;
 
-export function basemap(language: "en" | "de"): StyleSpecification {
+/** What the map can show beyond the outlines that come with the program. */
+export type Detail = { streets: boolean; satellite: boolean };
+
+export function basemap(language: "en" | "de", detail: Detail): StyleSpecification {
+  // Where streets are drawn, the coarse lines of the whole Earth would only stand beside them.
+  const until = detail.streets ? { maxzoom: STREETS_FROM } : {};
   const name = ["coalesce", ["get", `name_${language}`], ["get", "name_en"]] as unknown as string;
   const layers: LayerSpecification[] = [
     { id: "sea", type: "background", paint: { "background-color": MAP.shelf } },
@@ -43,8 +49,21 @@ export function basemap(language: "en" | "de"): StyleSpecification {
     { ...tiles, id: "land", type: "fill", "source-layer": "land", paint: { "fill-color": MAP.land } },
     { ...tiles, id: "ice", type: "fill", "source-layer": "ice", paint: { "fill-color": MAP.ice, "fill-opacity": 0.7 } },
     { ...tiles, id: "lakes", type: "fill", "source-layer": "lakes", paint: { "fill-color": MAP.lake } },
+    ...(detail.streets ? ground() : []),
+    ...(detail.satellite
+      ? [
+          {
+            id: "satellite",
+            type: "raster",
+            source: "satellite",
+            // A picture of 375 m per point has nothing to say about a street.
+            paint: { "raster-opacity": ["interpolate", ["linear"], ["zoom"], 9, 1, 12, 0], "raster-saturation": -0.15 },
+          } as LayerSpecification,
+        ]
+      : []),
     {
       ...tiles,
+      ...until,
       id: "rivers",
       type: "line",
       "source-layer": "rivers",
@@ -53,6 +72,7 @@ export function basemap(language: "en" | "de"): StyleSpecification {
     },
     {
       ...tiles,
+      ...until,
       id: "regions",
       type: "line",
       "source-layer": "admin1",
@@ -61,6 +81,7 @@ export function basemap(language: "en" | "de"): StyleSpecification {
     },
     {
       ...tiles,
+      ...until,
       id: "coast",
       type: "line",
       "source-layer": "land",
@@ -68,6 +89,7 @@ export function basemap(language: "en" | "de"): StyleSpecification {
     },
     {
       ...tiles,
+      ...until,
       id: "borders",
       type: "line",
       "source-layer": "borders",
@@ -75,11 +97,13 @@ export function basemap(language: "en" | "de"): StyleSpecification {
     },
     {
       ...tiles,
+      ...until,
       id: "disputed",
       type: "line",
       "source-layer": "disputed",
       paint: { "line-color": MAP.border, "line-width": 1, "line-dasharray": [2, 2] },
     },
+    ...(detail.streets ? streets() : []),
     {
       ...tiles,
       id: "marine-labels",
@@ -96,6 +120,7 @@ export function basemap(language: "en" | "de"): StyleSpecification {
     },
     {
       ...tiles,
+      ...until,
       id: "place-labels",
       type: "symbol",
       "source-layer": "places",
@@ -125,6 +150,7 @@ export function basemap(language: "en" | "de"): StyleSpecification {
       },
       paint: { "text-color": MAP.label, "text-halo-color": MAP.halo, "text-halo-width": 1.4, "text-halo-blur": 0.6 },
     },
+    ...(detail.streets ? streetLabels(language) : []),
   ];
   return {
     version: 8,
@@ -134,6 +160,8 @@ export function basemap(language: "en" | "de"): StyleSpecification {
         type: "vector",
         url: `pmtiles://${new URL("basemap/world.pmtiles", document.baseURI)}`,
       },
+      ...(detail.streets && { streets: streetSource() }),
+      ...(detail.satellite && { satellite: satelliteSource() }),
     },
     layers,
   };

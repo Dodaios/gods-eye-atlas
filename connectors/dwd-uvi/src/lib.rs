@@ -164,7 +164,7 @@ fn exposure(value: f64) -> &'static str {
         v if v < 3.0 => "low",
         v if v < 6.0 => "moderate",
         v if v < 8.0 => "high",
-        v if v < 11.0 => "very high",
+        v if v < 11.0 => "very_high",
         _ => "extreme",
     }
 }

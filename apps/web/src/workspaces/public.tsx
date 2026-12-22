@@ -9,6 +9,7 @@ import type { RecordActionsProps, Workspace } from "./types";
 /** A visitor can read everything here and change nothing. */
 export const Gate = ({ children }: { children: ReactNode }) => children;
 export const RecordActions = (_: RecordActionsProps) => null;
+export const Review = (_: { sourceId: string }) => null;
 export const useLive = () => {};
 export const useWorkspaces = () => workspaces;
 

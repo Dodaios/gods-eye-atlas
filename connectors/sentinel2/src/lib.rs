@@ -240,7 +240,7 @@ fn descriptor(host: &str, areas: &[Area]) -> SourceDescriptor {
                 radius_by_value: vec![],
                 color_by_value: vec![(0.0, "#5cc8ff".into()), (30.0, "#8fb4c9".into()), (70.0, "#8a8f98".into())],
             },
-            visible_by_default: false,
+            visible_by_default: true,
             window_hours: None,
             zoom: ZoomRule::from(5.0),
         }],

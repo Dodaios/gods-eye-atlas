@@ -34,6 +34,9 @@ pub(crate) fn api() -> Api {
 
     a.add(Get, "/layers", "map", Read, "Layers of the map", |c, _: Nothing| c.atlas.layers(&c.viewer()));
     a.add(Get, "/layers/{id}", "map", Read, "Features of a layer as GeoJSON, or totals per cell if there are too many", |c, q: LayerQuery| c.atlas.layer_data(&c.viewer(), c.id(), &q));
+    a.waiting(Post, "/layers/{id}/look", "map", Read, "Ask the provider about the part of the Earth being looked at, if the layer needs that", look);
+    a.raw(Get, "/tiles/streets/{z}/{x}/{y}", "map", Read, "A piece of the street map (Mapbox vector tile)", street_tile).produces("application/x-protobuf");
+    a.raw(Get, "/tiles/satellite/{z}/{x}/{y}", "map", Read, "A piece of the latest daily satellite picture", satellite_tile).produces("image/jpeg");
     a.add(Get, "/grids", "map", Read, "Stored weather grids without their values", |c, _: Nothing| c.atlas.grids(&c.viewer()));
     a.add(Get, "/grids/{id}", "map", Read, "The grid of a metric closest to a time", |c, q: At| c.atlas.grid(&c.viewer(), c.id(), q.at));
     a.add(Get, "/weather", "map", Read, "Model weather at a position", |c, q: Position| c.atlas.weather_at(&c.viewer(), q.checked()?, q.at));
@@ -42,7 +45,7 @@ pub(crate) fn api() -> Api {
     a.add(Get, "/records", "records", Read, "Records by kind, area, time, value and text", |c, f: RecordFilter| c.atlas.records(&c.viewer(), &f));
     a.add(Get, "/records/{id}", "records", Read, "One record", |c, _: Nothing| c.atlas.record(&c.viewer(), c.id()));
     a.add(Get, "/records/{id}/revisions", "records", Read, "All stored revisions of a record", |c, _: Nothing| c.atlas.revisions(&c.viewer(), c.id()));
-    a.raw(Get, "/records/{id}/preview", "records", Read, "The provider's preview picture of a satellite scene", preview).produces("image/*");
+    a.raw(Get, "/records/{id}/preview", "records", Read, "The preview of a satellite scene, or what a camera shows now", preview).produces("image/*");
     a.add(Get, "/comparisons", "records", Read, "Difference between the same field of two records", |c, q: Pair| c.atlas.compare_records(&c.viewer(), &q.left, &q.right, &q.field));
     a.add(Get, "/records/{id}/weather", "records", Read, "Weather beside the totals of an airport", |c, _: Nothing| c.atlas.weather_beside(&c.viewer(), c.id()));
     a.raw(Get, "/exports/records", "records", Export, "Records as CSV, GeoJSON or JSON", export_records).produces("text/csv");
@@ -75,6 +78,7 @@ pub(crate) fn api() -> Api {
     a.add(Post, "/missions/{id}/cancel", "missions", MissionsWrite, "Cancel for good", |c, _: Nothing| c.atlas.cancel_mission(&c.viewer(), c.id(), &c.actor()));
 
     a.add(Get, "/load", "missions", MissionsRead, "How busy the computer is, and whether missions wait", |c, _: Nothing| c.atlas.load());
+    a.add(Put, "/settings/map", "installation", Administer, "Whether detailed maps are fetched", |c, s: MapSettings| c.atlas.set_map_settings(s, &c.actor()));
     a.add(Put, "/settings/load", "installation", Administer, "Limits for background work", |c, l: LoadLimits| c.atlas.set_load_limits(l, &c.actor()));
 
     a.waiting(Get, "/ai", "ai", UseAi, "Model providers and whether they can be used", ai);
@@ -134,6 +138,8 @@ struct Meta {
     offline: bool,
     /// Started without network use; it cannot be switched on from here.
     offline_forced: bool,
+    /// Streets and satellite pictures can be asked for at `/tiles/…`.
+    detailed_map: bool,
     now: Timestamp,
 }
 
@@ -153,6 +159,7 @@ fn meta(c: &Ctx, _: Nothing) -> Result<Meta> {
         caller: (!permissions.is_empty()).then(|| Who { name: c.actor(), permissions }),
         offline: c.atlas.network().is_offline(),
         offline_forced: c.atlas.offline_is_forced(),
+        detailed_map: c.atlas.map_settings()?.details,
         now: c.atlas.now(),
     })
 }
@@ -294,9 +301,53 @@ struct Horizon {
     as_of: Option<Timestamp>,
 }
 
-async fn preview(c: Ctx, _: Nothing) -> Result<Response> {
-    let (body, kind) = c.atlas.preview_image(&c.viewer(), c.id()).await?;
-    Ok(([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "private, max-age=604800")], body).into_response())
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Look {
+    bbox: BBox,
+}
+
+async fn look(c: Ctx, q: Look) -> Result<LookReport> {
+    c.atlas.look_at(&c.viewer(), c.id(), q.bbox).await
+}
+
+async fn street_tile(c: Ctx, _: Nothing) -> Result<Response> {
+    tile(c, Background::Streets).await
+}
+
+async fn satellite_tile(c: Ctx, _: Nothing) -> Result<Response> {
+    tile(c, Background::Satellite).await
+}
+
+async fn tile(c: Ctx, map: Background) -> Result<Response> {
+    let n = |k: &str| {
+        c.path
+            .iter()
+            .find(|(name, _)| name == k)
+            .and_then(|(_, v)| v.parse::<u32>().ok())
+            .ok_or_else(|| AtlasError::Invalid(format!("{k} is not a number")))
+    };
+    let z = u8::try_from(n("z")?).map_err(|_| AtlasError::Invalid("z is too large".into()))?;
+    Ok(match c.atlas.tile(map, z, n("x")?, n("y")?).await? {
+        Some(b) => ([(header::CONTENT_TYPE, map.media_type()), (header::CACHE_CONTROL, "private, max-age=86400")], b).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    })
+}
+
+#[derive(Deserialize, JsonSchema, Default)]
+#[serde(default, deny_unknown_fields)]
+struct WhichView {
+    /// For cameras that look in several directions, counted from 0.
+    view: usize,
+    /// Any number. Another one makes a page ask for a new picture.
+    #[serde(rename = "t")]
+    _again: Option<u64>,
+}
+
+async fn preview(c: Ctx, q: WhichView) -> Result<Response> {
+    let p = c.atlas.preview_image(&c.viewer(), c.id(), q.view).await?;
+    let keep = if p.keep { "private, max-age=604800" } else { "no-store" };
+    Ok(([(header::CONTENT_TYPE, p.media_type), (header::CACHE_CONTROL, keep)], p.body).into_response())
 }
 
 fn attachment(name: &str, media: &'static str, body: String) -> Response {
@@ -493,6 +544,7 @@ struct Settings {
     offline: bool,
     offline_forced: bool,
     research: ResearchSettings,
+    map: MapSettings,
     storage: Map<String, Value>,
     data_dir: String,
 }
@@ -502,6 +554,7 @@ fn settings(c: &Ctx, _: Nothing) -> Result<Settings> {
         offline: c.atlas.network().is_offline(),
         offline_forced: c.atlas.offline_is_forced(),
         research: c.atlas.research_settings()?,
+        map: c.atlas.map_settings()?,
         storage: c.atlas.storage_summary()?,
         data_dir: c.atlas.data_dir().display().to_string(),
     })

@@ -44,7 +44,7 @@ fn descriptor(host: &str) -> SourceDescriptor {
             kind: kinds::WATER_FORECAST.into(),
             group: "Hydrology".into(),
             style: LayerStyle { color: "#8fd6c4".into(), shape: "triangle".into(), radius_by_value: vec![], color_by_value: vec![] },
-            visible_by_default: false,
+            visible_by_default: true,
             window_hours: None,
             zoom: ZoomRule::from(5.0),
         }],

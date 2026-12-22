@@ -65,7 +65,10 @@ export class Lab {
   }
 
   /** Breaks or repairs one of the imitated providers. */
-  async fault(provider: "usgs" | "pegel" | "avinor" | "dwd", fault: "down" | "malformed" | "none") {
+  async fault(
+    provider: "usgs" | "pegel" | "avinor" | "dwd" | "adsb" | "opensky" | "camera",
+    fault: "down" | "malformed" | "none",
+  ) {
     const response = await fetch(`${this.providers}/fault/${provider}/${fault}`, { method: "POST" });
     expect(response.status).toBe(204);
   }
@@ -132,6 +135,19 @@ export const onMap = <T>(page: Page, what: "center" | "zoom") =>
     const c = map.getCenter();
     return w === "zoom" ? map.getZoom() : [c.lng, c.lat];
   }, what) as Promise<T>;
+
+/** Looks at a place from a distance: 0 is the whole Earth, 14 a street. */
+export async function lookAt(page: Page, at: [number, number], zoom: number) {
+  await page.evaluate(
+    ([center, z]) => {
+      const { map } = document.querySelector(".map-canvas") as unknown as { map: MapLike };
+      map.jumpTo({ center, zoom: z });
+    },
+    [at, zoom] as const,
+  );
+  await page.waitForTimeout(300);
+  await mapReady(page);
+}
 
 /** Moves the map and clicks at a position on Earth, as a person would. */
 export async function clickAt(page: Page, at: [number, number], zoom = 6) {

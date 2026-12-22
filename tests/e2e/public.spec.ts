@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, Lab, mapReady, test } from "./lab";
+import { expect, Lab, lookAt, mapReady, test } from "./lab";
 
 const built = fileURLToPath(new URL("../../apps/web/dist-public", import.meta.url));
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml" }; // biome-ignore format: a table
@@ -48,6 +48,7 @@ test("the public website shows the map from files alone @engines", async ({ page
   page.on("request", (r) => asked.push(`${r.method()} ${new URL(r.url()).pathname}`));
   await page.goto(url);
   await mapReady(page);
+  await lookAt(page, [10.5, 60.5], 5);
   await expect(page.getByText("Oslo Gardermoen (OSL)")).toBeVisible();
   await page.getByRole("link", { name: "Sources" }).click();
   await expect(page.getByRole("heading", { name: "Sources" })).toBeVisible();

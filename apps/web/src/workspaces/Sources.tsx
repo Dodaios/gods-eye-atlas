@@ -6,6 +6,7 @@ import { sources, useCaller, useChange, useMay } from "../data/work";
 import { useText } from "../i18n";
 import { readable } from "../panels/words";
 import { Ago, Button, Facts, Outside, Problem, State, Switch } from "../ui";
+import { ReviewDialog } from "./Review";
 import { SecretDialog } from "./SecretDialog";
 
 export function SourcesWorkspace() {
@@ -41,6 +42,7 @@ function Source({ source: s, open, onOpen }: { source: SourceView; open: boolean
   const { t, name, full, number } = text;
   const admin = useMay("Administer");
   const [asking, setAsking] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const turn = useChange((on: boolean) => sources.switch(s.id, on), "sources", "layers", "layer");
   const refresh = useChange(() => sources.refresh(s.id), "sources", "layers", "layer", "grids", "series");
   const credential = useChange((v: string | null) => sources.credential(s.id, v), "sources");
@@ -75,11 +77,18 @@ function Source({ source: s, open, onOpen }: { source: SourceView; open: boolean
             icon={<RefreshCw size={15} className={refresh.isPending ? "spin" : ""} />}
             aria-label={t("sources.refresh", { name: s.name })}
             title={t("sources.refreshNow")}
-            disabled={!st.enabled || refresh.isPending}
+            // Such a source is asked about the place somebody looks at, and not as a whole.
+            disabled={!st.enabled || refresh.isPending || Boolean(s.on_demand)}
             onClick={() => refresh.mutate()}
           />
         )}
-        <Switch on={st.enabled} disabled={!admin || turn.isPending} label={s.name} onChange={(on) => turn.mutate(on)} />
+        <Switch
+          on={st.enabled}
+          disabled={!admin || turn.isPending}
+          label={s.name}
+          onChange={(on) => (on && s.lifecycle === "REQUIRES_REVIEW" ? setReviewing(true) : turn.mutate(on))}
+        />
+        {reviewing && <ReviewDialog source={s} onClose={() => setReviewing(false)} />}
       </div>
       {(refresh.error ?? turn.error) && <Problem error={refresh.error ?? turn.error} />}
       {refresh.data && (

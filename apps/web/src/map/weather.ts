@@ -41,6 +41,16 @@ export const SCALES: Record<string, { stops: Stop[]; ticks: number[] }> = {
     ],
     ticks: [5, 12, 20, 32],
   },
+  aurora_probability: {
+    stops: [
+      [0, "#1c7a4b", 0],
+      [5, "#1c7a4b", 0.2],
+      [20, "#36b56b", 0.55],
+      [50, "#93e070", 0.75],
+      [90, "#f2f3a0", 0.9],
+    ],
+    ticks: [5, 20, 50, 90],
+  },
 };
 
 const channel = (hex: string, i: number) => Number.parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);

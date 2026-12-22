@@ -390,6 +390,12 @@ export const workEn = {
   "lifecycle.READY": "Ready",
   "lifecycle.EXPANSION": "Planned",
   "lifecycle.REQUIRES_REVIEW": "Needs a review",
+  "review.title": "Conditions of {name}",
+  "review.why":
+    "This source is public, but its provider has not given a general permission for reuse. Read the conditions and decide for your own use.",
+  "review.leave": "Leave it off",
+  "review.accept": "I have read them, switch on",
+  "review.open": "Read the conditions",
   "lifecycle.REQUIRES_CREDENTIALS": "Needs credentials",
   "lifecycle.LINK_ONLY": "Link only",
   "lifecycle.DISABLED": "Not used",

@@ -4,7 +4,16 @@ import type { LayerData, LayerStyle, LayerView } from "../data/schema";
 import { BELOW_LABELS, MAP, SANS } from "./basemap";
 import { markName } from "./marks";
 
-export type Properties = { id?: string; title?: string; value?: number | null; unit?: string | null; t?: number; count?: number };
+export type Properties = {
+  id?: string;
+  title?: string;
+  value?: number | null;
+  unit?: string | null;
+  t?: number;
+  count?: number;
+  /** Degrees clockwise from north, of what moves. */
+  heading?: number;
+};
 export type DataFeature = Feature<Geometry, Properties>;
 
 const PREFIX = "data:";
@@ -20,6 +29,8 @@ export const targets = (map: MapLibre, ids: string[]) =>
 
 function middle(geometry: Geometry): Position | undefined {
   const box = [180, 90, -180, -90] as [number, number, number, number];
+  // The same counted from Greenwich to the east only, for areas on both sides of the 180th meridian.
+  let [near, far] = [360, 0];
   const visit = (c: unknown): void => {
     if (!Array.isArray(c)) return;
     if (typeof c[0] === "number") {
@@ -28,11 +39,17 @@ function middle(geometry: Geometry): Position | undefined {
       box[1] = Math.min(box[1], y);
       box[2] = Math.max(box[2], x);
       box[3] = Math.max(box[3], y);
+      near = Math.min(near, (x + 360) % 360);
+      far = Math.max(far, (x + 360) % 360);
     } else c.forEach(visit);
   };
   if (geometry.type === "GeometryCollection") return undefined;
   visit(geometry.coordinates);
-  return box[0] <= box[2] ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] : undefined;
+  if (box[0] > box[2]) return undefined;
+  const lat = (box[1] + box[3]) / 2;
+  const width = box[2] - box[0];
+  if (box[0] <= -180 && box[2] >= 180 && far - near < width) return [(((near + far) / 2 + 180) % 360) - 180, lat];
+  return [(box[0] + box[2]) / 2, lat];
 }
 
 /** Points to draw and count, and the outlines behind them. An area also gets a point to be seen from afar. */
@@ -68,8 +85,9 @@ function radius(s: LayerStyle, zoom: number): number | ExpressionSpecification {
   return ["interpolate", ["linear"], ["coalesce", ["get", "value"], 0], ...flat] as unknown as ExpressionSpecification;
 }
 
-/** Stations and airports are counted where they overlap. Rings overlap on purpose: density is the message. */
-const clusters = (view: LayerView) => view.style.shape !== "ring";
+/** Stations and airports are counted where they overlap. Rings, fires and aircraft overlap on purpose: density is the message. */
+const OVERLAP = ["aircraft", "fire"];
+const clusters = (view: LayerView) => view.style.shape !== "ring" && !OVERLAP.includes(view.kind);
 
 const empty: FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -184,7 +202,11 @@ function addLayer(map: MapLibre, view: LayerView, heat: boolean, summed: boolean
       filter: single,
       layout: {
         "icon-image": image,
-        "icon-size": ["interpolate", ["linear"], ["zoom"], 0, 0.8, 8, 1.1],
+        "icon-size": OVERLAP.includes(view.kind)
+          ? ["interpolate", ["linear"], ["zoom"], 0, 0.42, 4, 0.62, 8, 1]
+          : ["interpolate", ["linear"], ["zoom"], 0, 0.8, 8, 1.1],
+        "icon-rotate": ["coalesce", ["get", "heading"], 0],
+        "icon-rotation-alignment": "map",
         "icon-allow-overlap": true,
         "icon-ignore-placement": true,
       },
@@ -246,8 +268,9 @@ export function syncLayers(
       state = { key };
       done.set(view.id, state);
     }
-    if (data && state.data !== data) {
-      const { points, shapes } = split(data);
+    if (state.data !== data) {
+      // A layer that is not meant for this distance has no data, and what it showed before goes.
+      const { points, shapes } = data ? split(data) : { points: [], shapes: [] };
       map.getSource<GeoJSONSource>(`${PREFIX}${view.id}:points`)?.setData({ type: "FeatureCollection", features: points });
       map.getSource<GeoJSONSource>(`${PREFIX}${view.id}:shapes`)?.setData({ type: "FeatureCollection", features: shapes });
       state.data = data;

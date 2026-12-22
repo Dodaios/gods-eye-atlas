@@ -1,5 +1,5 @@
 use crate::{Atlas, Result};
-use atlas_domain::{Duration, Timestamp};
+use atlas_domain::{Duration, Keeps, Timestamp};
 use std::path::{Path, PathBuf};
 
 const JOURNAL_DAYS: i64 = 90;
@@ -36,6 +36,13 @@ impl Atlas {
                 removed += n;
             }
         }
+        for e in self.entries().iter().filter(|e| e.connector.descriptor().keeps == Keeps::Latest) {
+            // A station that nobody has heard of for a day is not there any more.
+            let d = e.connector.descriptor();
+            let silent = Duration::seconds(d.freshness.stale_after_secs.max(86_400) as i64);
+            removed += self.0.db.forget(&d.id, None, Some(now - silent))?;
+        }
+        self.trim_tiles(now);
         self.0.db.trim_activity(now - Duration::days(JOURNAL_DAYS))?;
         self.0.db.forget_removed_cards(now - Duration::days(REMOVED_CARDS_DAYS))?;
         Ok(removed)

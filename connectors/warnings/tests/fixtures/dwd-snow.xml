@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+  <identifier>2.49.0.0.276.0.DWD.PVW.1797950760000.ae9ec5cd-fcdf-44f9-bf37-c5c9125f897e.ENG</identifier>
+  <sender>opendata@dwd.de</sender>
+  <sent>2026-12-22T15:46:00+01:00</sent>
+  <status>Actual</status>
+  <msgType>Alert</msgType>
+  <source>PVW</source>
+  <scope>Public</scope>
+  <code>id:2.49.0.0.276.0.DWD.PVW.1797950760000.ae9ec5cd-fcdf-44f9-bf37-c5c9125f897e</code>
+  <info>
+    <language>en</language>
+    <category>Met</category>
+    <event>light snowfall</event>
+    <responseType>Prepare</responseType>
+    <urgency>Immediate</urgency>
+    <severity>Minor</severity>
+    <certainty>Likely</certainty>
+    <eventCode>
+      <valueName>PROFILE_VERSION</valueName>
+      <value>2.1.14</value>
+    </eventCode>
+    <eventCode>
+      <valueName>LICENSE</valueName>
+      <value>© GeoBasis-DE / BKG 2021 (Daten modifiziert)</value>
+    </eventCode>
+    <eventCode>
+      <valueName>II</valueName>
+      <value>70</value>
+    </eventCode>
+    <eventCode>
+      <valueName>GROUP</valueName>
+      <value>SNOWFALL</value>
+    </eventCode>
+    <eventCode>
+      <valueName>AREA_COLOR</valueName>
+      <value>255 235 59</value>
+    </eventCode>
+    <effective>2026-12-22T15:46:00+01:00</effective>
+    <onset>2026-12-23T06:00:00+01:00</onset>
+    <expires>2026-12-23T18:00:00+01:00</expires>
+    <senderName>Deutscher Wetterdienst</senderName>
+    <headline>Official WARNING of LIGHT SNOWFALL</headline>
+    <description>There is a risk of light snowfall (level 1 of 4).
+Height range: &gt; 1000 m; Precipitation amounts: &lt; 5 cm; in windward areas: &lt; 10 cm</description>
+    <instruction>Hazard(s) to expect: slippery ground. 
+Recommendations for what to do: 
+Adapt your behaviour in road traffic (snow/icy surfaces, possibly reduced visibility).</instruction>
+    <web>https://dwd.de/warnungen</web>
+    <contact>Deutscher Wetterdienst</contact>
+    <parameter>
+      <valueName>snowfall</valueName>
+      <value>&lt;5 [cm]</value>
+    </parameter>
+    <parameter>
+      <valueName>in windward areas</valueName>
+      <value>&lt;10 [cm]</value>
+    </parameter>
+    <area>
+      <areaDesc>polygonal event area</areaDesc>
+      <polygon>47.566118,9.960389 47.642648,10.027054 47.733304,10.118628 47.775415,10.230494 47.699238,10.268246 47.622514,10.331097 47.679894,10.497321 47.61159,10.550023 47.620339,10.680046 47.662034,10.778063 47.721825,10.910546 47.689968,11.039095 47.636604,11.162517 47.668666,11.2466 47.724658,11.372746 47.787062,11.432091 47.805785,11.551207 47.743617,11.574802 47.8239,11.678584 47.774142,11.775963 47.77424,11.90254 47.827618,12.002328 47.752693,12.082043 47.606057,12.128374 47.602161,11.854905 47.52543,11.588353 47.466623,11.40939 47.432074,11.249946 47.430122,10.983641 47.517965,10.904913 47.534362,10.758213 47.540387,10.488954 47.380494,10.435467 47.276379,10.201197 47.379997,10.2126 47.409503,10.069537 47.48617,9.995031 47.566118,9.960389</polygon>
+      <geocode>
+        <valueName>EXCLUDE_POLYGON</valueName>
+        <value>47.555279,10.452861 47.583952,10.481701 47.586663,10.472282 47.58352,10.435576 47.576293,10.4303 47.555279,10.452861 47.555279,10.452861</value>
+      </geocode>
+      <altitude>3280.8399</altitude>
+      <ceiling>9842.5197</ceiling>
+    </area>
+    <area>
+      <areaDesc>Gemeinde Flintsbach a. Inn</areaDesc>
+      <geocode>
+        <valueName>WARNCELLID</valueName>
+        <value>809187131</value>
+      </geocode>
+      <altitude>3280.8399</altitude>
+      <ceiling>9842.5197</ceiling>
+    </area>
+    <area>
+      <areaDesc>Gemeinde Bad Feilnbach</areaDesc>
+      <geocode>
+        <valueName>WARNCELLID</valueName>
+        <value>809187129</value>
+      </geocode>
+      <altitude>3280.8399</altitude>
+      <ceiling>9842.5197</ceiling>
+    </area>
+    <area>
+      <areaDesc>Gemeinde Schliersee</areaDesc>
+      <geocode>
+        <valueName>WARNCELLID</valueName>
+        <value>809182131</value>
+      </geocode>
+      <altitude>3280.8399</altitude>
+      <ceiling>9842.5197</ceiling>
+    </area>
+    <area>
+      <areaDesc>Gemeinde Rottach-Egern</areaDesc>
+      <geocode>
+        <valueName>WARNCELLID</valueName>
+        <value>809182129</value>
+      </geocode>
+      <altitude>3280.8399</altitude>
+      <ceiling>9842.5197</ceiling>
+    </area>
+  </info>
+</alert>

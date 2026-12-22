@@ -62,6 +62,10 @@ impl Provider {
             .route("/dwd/uvi.json", get(uv))
             .route("/catalog/api/3/action/package_search", get(catalog))
             .route("/catalog/works.csv", get(works))
+            .route("/opensky/api/states/all", get(world_aircraft))
+            .route("/adsb/v2/point/{lat}/{lon}/{radius}", get(near_aircraft))
+            .route("/camera/{name}", get(camera))
+            .route("/streets/{z}/{x}/{y}", get(|| async { include_bytes!("tile.pbf").as_slice() }))
             // A test breaks a provider with `/fault/usgs/down` or `/malformed` and repairs it with `/none`.
             .route("/fault/{provider}/{fault}", post(set_fault))
             .with_state(self)
@@ -89,6 +93,64 @@ async fn catalog(Query(q): Query<HashMap<String, String>>, headers: axum::http::
     let words = q.get("q").map(|w| w.to_lowercase()).unwrap_or_default();
     let found: Vec<_> = all.into_iter().filter(|d| d.to_string().to_lowercase().contains(&words)).collect();
     Json(json!({"success": true, "result": {"count": found.len(), "results": found}}))
+}
+
+/// Where the invented aircraft number `i` is now: they fly around the Earth at one speed.
+fn flight(p: &Provider, i: usize) -> (f64, f64, f64) {
+    let mut dice = Dice(1000 + i as u64);
+    let hours = (p.clock.now() - p.start).num_seconds() as f64 / 3600.0;
+    let (lon, lat, east) = (dice.roll() * 360.0, -40.0 + dice.roll() * 105.0, dice.roll() > 0.5);
+    let moved = if east { hours * 9.0 } else { hours * -9.0 };
+    ((lon + moved).rem_euclid(360.0) - 180.0, lat, if east { 90.0 } else { 270.0 })
+}
+
+async fn world_aircraft(State(p): State<Provider>) -> Reply {
+    let now = p.clock.now().timestamp();
+    let states: Vec<Value> = (0..1500)
+        .map(|i| {
+            let (lon, lat, heading) = flight(&p, i);
+            json!([
+                format!("{i:06x}"),
+                "LAB12  ",
+                "Lab",
+                now,
+                now,
+                lon,
+                lat,
+                10_000.0,
+                false,
+                240.0,
+                heading,
+                0.0,
+                null,
+                10_300.0,
+                null,
+                false,
+                0,
+                4
+            ])
+        })
+        .collect();
+    p.answer("opensky", Json(json!({"time": now, "states": states})))
+}
+
+/// A few airliners around the place asked about, one light aircraft and one that must not be shown.
+async fn near_aircraft(State(p): State<Provider>, Path((lat, lon, _)): Path<(f64, f64, u32)>) -> Reply {
+    let mut all: Vec<Value> = (0..12)
+        .map(|i| {
+            let (x, y) = (lon - 0.9 + 0.16 * i as f64, lat - 0.5 + 0.09 * i as f64);
+            json!({"hex": format!("ab{i:04x}"), "flight": format!("LAB{}  ", 100 + i), "r": "LN-LAB", "t": "A320", "alt_baro": 31_000 - 2_000 * i, "gs": 420.0,
+                "track": 60.0, "baro_rate": 0, "category": "A3", "lat": y, "lon": x, "seen_pos": 1.0})
+        })
+        .collect();
+    all.push(json!({"hex": "abff01", "flight": "LNPRIV  ", "r": "LN-PRIV", "t": "C172", "alt_baro": 2_000, "gs": 90.0, "track": 200.0, "category": "A1", "lat": lat + 0.3, "lon": lon - 0.3, "seen_pos": 1.0}));
+    all.push(json!({"hex": "abff02", "flight": "SECRET1 ", "dbFlags": 1, "t": "C17", "alt_baro": 9_000, "category": "A5", "lat": lat + 0.2, "lon": lon + 0.3, "seen_pos": 1.0}));
+    p.answer("adsb", Json(json!({"ac": all, "now": p.clock.now().timestamp_millis(), "total": all.len()})))
+}
+
+async fn camera(State(p): State<Provider>, Path(name): Path<String>) -> Reply {
+    let picture: &[u8] = if name.starts_with('1') { include_bytes!("camera-1.png") } else { include_bytes!("camera-2.png") };
+    p.answer("camera", picture)
 }
 
 async fn works() -> &'static str {

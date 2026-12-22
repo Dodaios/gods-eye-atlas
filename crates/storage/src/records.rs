@@ -80,11 +80,20 @@ impl Db {
     /// Stores a refresh. Content that did not change only updates `verified_at`; changed content
     /// becomes a new revision and the old one stays readable.
     pub fn ingest_records(&self, records: &[Record], now: Timestamp) -> Result<IngestReport> {
+        self.ingest(records, now, true)
+    }
+
+    /// Like [`Db::ingest_records`], but what was there before is overwritten and forgotten.
+    pub fn ingest_latest(&self, records: &[Record], now: Timestamp) -> Result<IngestReport> {
+        self.ingest(records, now, false)
+    }
+
+    fn ingest(&self, records: &[Record], now: Timestamp, versions: bool) -> Result<IngestReport> {
         let mut conn = self.write();
         let tx = conn.transaction()?;
         let mut report = IngestReport::default();
         for r in records {
-            ingest_one(&tx, r, now, &mut report)?;
+            ingest_one(&tx, r, now, versions, &mut report)?;
         }
         tx.commit()?;
         Ok(report)
@@ -211,6 +220,29 @@ impl Db {
         self.ingest_records(&gone, now)
     }
 
+    /// Permanently removes everything of a source that a complete new list no longer has, or that
+    /// nothing has confirmed since `since`. For sources of which only the newest state is kept.
+    pub fn forget(&self, source_id: &str, listed: Option<&HashSet<&str>>, since: Option<Timestamp>) -> Result<usize> {
+        let mut n = 0;
+        if let Some(t) = since {
+            n += self.delete_where("source_id = ?1 AND verified_at < ?2", &[&source_id, &ms(t)], None)?;
+        }
+        if let Some(listed) = listed {
+            let gone: Vec<i64> = {
+                let conn = self.read();
+                let mut st = conn.prepare_cached("SELECT id, rid FROM records WHERE source_id = ?")?;
+                let rows = st.query_map([source_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+                let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+                all.into_iter().filter(|(id, _)| !listed.contains(id.as_str())).map(|(_, rid)| rid).collect()
+            };
+            for some in gone.chunks(500) {
+                let list = some.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+                n += self.delete_where(&format!("rid IN ({list})"), &[], None)?;
+            }
+        }
+        Ok(n)
+    }
+
     /// Permanently removes everything one source delivered.
     pub fn delete_source_data(&self, source_id: &str) -> Result<usize> {
         self.delete_where("source_id = ?1", &[&source_id], Some(source_id))
@@ -240,7 +272,17 @@ impl Db {
     }
 }
 
-fn ingest_one(tx: &Transaction, r: &Record, now: Timestamp, report: &mut IngestReport) -> Result<()> {
+/// Everything a search can find in a record, apart from its title.
+fn searchable(r: &Record) -> String {
+    let mut out = String::new();
+    for s in r.attributes.values().filter_map(|v| v.as_str()).chain(r.summary.as_deref()).chain([r.kind.as_str()]) {
+        out.push_str(s);
+        out.push(' ');
+    }
+    out
+}
+
+fn ingest_one(tx: &Transaction, r: &Record, now: Timestamp, versions: bool, report: &mut IngestReport) -> Result<()> {
     let hash = r.content_hash();
     let current = tx
         .prepare_cached("SELECT rid, revision, hash, known_from, payload, changed FROM records WHERE id = ?")?
@@ -288,6 +330,17 @@ fn ingest_one(tx: &Transaction, r: &Record, now: Timestamp, report: &mut IngestR
                 return Ok(());
             }
             let changed = old.changed_fields(r);
+            if !versions {
+                row(Some(rid), 1, "[]")?;
+                report.changes.push(Change { kind: ChangeKind::Revised, record: r.clone(), revision: 1, changed });
+                // Thousands of stations report new values at the same place and with the same words.
+                if old.geometry == r.geometry && old.title == r.title && searchable(&old) == searchable(r) {
+                    return Ok(());
+                }
+                tx.prepare_cached("DELETE FROM record_text WHERE rowid = ?")?.execute([rid])?;
+                tx.prepare_cached("DELETE FROM record_box WHERE rid = ?")?.execute([rid])?;
+                return index(tx, rid, r);
+            }
             // Two revisions within one millisecond still need distinct, ordered periods.
             let known_to = ms(now).max(known_from + 1);
             tx.prepare_cached(
@@ -301,20 +354,18 @@ fn ingest_one(tx: &Transaction, r: &Record, now: Timestamp, report: &mut IngestR
             (rid, Change { kind, record: r.clone(), revision: revision + 1, changed })
         }
     };
-    if let Some(b) = bbox {
+    index(tx, rid, r)?;
+    report.changes.push(change);
+    Ok(())
+}
+
+/// Makes a record findable by place and by words.
+fn index(tx: &Transaction, rid: i64, r: &Record) -> Result<()> {
+    if let Some(b) = r.geometry.as_ref().map(|g| g.bbox()) {
         tx.prepare_cached("INSERT INTO record_box (rid, west, east, south, north) VALUES (?, ?, ?, ?, ?)")?
             .execute(params![rid, b.west, b.east, b.south, b.north])?;
     }
-    let body: String = r.attributes.values().filter_map(|v| v.as_str()).chain(r.summary.as_deref()).chain([r.kind.as_str()]).fold(
-        String::new(),
-        |mut acc, s| {
-            acc.push_str(s);
-            acc.push(' ');
-            acc
-        },
-    );
-    tx.prepare_cached("INSERT INTO record_text (rowid, title, body) VALUES (?, ?, ?)")?.execute(params![rid, r.title, body])?;
-    report.changes.push(change);
+    tx.prepare_cached("INSERT INTO record_text (rowid, title, body) VALUES (?, ?, ?)")?.execute(params![rid, r.title, searchable(r)])?;
     Ok(())
 }
 

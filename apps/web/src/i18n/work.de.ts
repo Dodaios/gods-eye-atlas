@@ -391,6 +391,12 @@ export const workDe: Record<keyof typeof workEn, string> = {
   "lifecycle.READY": "Bereit",
   "lifecycle.EXPANSION": "Geplant",
   "lifecycle.REQUIRES_REVIEW": "Braucht eine Prüfung",
+  "review.title": "Bedingungen von {name}",
+  "review.why":
+    "Diese Quelle ist öffentlich, aber ihr Anbieter hat keine allgemeine Erlaubnis zur Weiterverwendung gegeben. Lies die Bedingungen und entscheide für deine eigene Nutzung.",
+  "review.leave": "Ausgeschaltet lassen",
+  "review.accept": "Gelesen, einschalten",
+  "review.open": "Bedingungen lesen",
   "lifecycle.REQUIRES_CREDENTIALS": "Braucht Zugangsdaten",
   "lifecycle.LINK_ONLY": "Nur Verweis",
   "lifecycle.DISABLED": "Nicht verwendet",

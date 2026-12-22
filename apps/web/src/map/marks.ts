@@ -16,11 +16,20 @@ const SHAPES: Record<string, (c: Path2D) => void> = {
         -1.7, 2.6, -9, 5, -9, 3, -1.7, -2, -1.7, -6,
       ],
     ),
+  camera: (p) => {
+    polygon(p, [-8, -5, 3.5, -5, 3.5, 5, -8, 5]);
+    polygon(p, [4.5, -1.5, 8.5, -4.5, 8.5, 4.5, 4.5, 1.5]);
+  },
+  drop: (p) => polygon(p, [0, -8.5, 3, -4, 5.2, 0, 5.4, 3, 3.8, 6, 0, 7.5, -3.8, 6, -5.4, 3, -5.2, 0, -3, -4]),
+  flame: (p) => polygon(p, [0.5, -9, 2.2, -4.5, 4, -6, 5.8, -1, 5.5, 3.5, 3.2, 7, -3.2, 7, -5.6, 3.5, -5.2, -1, -2.8, -3.6]),
+  // A mast with a cone that shows the wind.
+  wind: (p) => polygon(p, [-6, -8, 7, -5, 7, -0.5, -4, 1.5, -4, 8.5, -6, 8.5]),
   arrow: (p) => polygon(p, [0, -9, 4.5, -2.5, 1, -3.8, 1, 9, -1, 9, -1, -3.8, -4.5, -2.5]),
 };
 
 function polygon(p: Path2D, points: number[]) {
-  for (let i = 0; i < points.length; i += 2) p.lineTo(points[i] as number, points[i + 1] as number);
+  p.moveTo(points[0] as number, points[1] as number);
+  for (let i = 2; i < points.length; i += 2) p.lineTo(points[i] as number, points[i + 1] as number);
   p.closePath();
 }
 
@@ -58,7 +67,8 @@ export function markPath(shape: string): string {
   const record = {
     arc: () => parts.push("M6 0A6 6 0 1 1-6 0A6 6 0 1 1 6 0Z"),
     rect: (x: number, y: number, w: number, h: number) => parts.push(`M${x} ${y}h${w}v${h}h${-w}Z`),
-    lineTo: (x: number, y: number) => parts.push(`${parts.length ? "L" : "M"}${x} ${y}`),
+    moveTo: (x: number, y: number) => parts.push(`M${x} ${y}`),
+    lineTo: (x: number, y: number) => parts.push(`L${x} ${y}`),
     closePath: () => parts.push("Z"),
   };
   (SHAPES[shape] ?? (SHAPES.circle as (p: Path2D) => void))(record as unknown as Path2D);

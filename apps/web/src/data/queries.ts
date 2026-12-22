@@ -1,7 +1,7 @@
 import { keepPreviousData, QueryClient, useQueries, useQuery } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { reader } from "#reader";
-import type { Focus } from "../map/frame";
+import type { Focus, Frame } from "../map/frame";
 import type { LayerQuery } from "./reader";
 import type { LayerData, LayerView } from "./schema";
 
@@ -38,6 +38,8 @@ export type LoadedLayer = {
   total?: number;
   loading: boolean;
   failed?: string;
+  /** Shown only from closer by. */
+  far?: boolean;
 };
 
 type LayerRequest = { view: LayerView; query: LayerQuery; enabled?: boolean };
@@ -54,18 +56,26 @@ const layerQuery = ({ view, query, enabled = true }: LayerRequest) => ({
  * The data of the given layers at one moment. The previous picture stays until the next is there.
  * A layer with too many entries for one map is asked for once more for the part being looked at.
  */
-export function useLayerData(views: LayerView[], query: (view: LayerView) => LayerQuery, focus?: Focus): LoadedLayer[] {
-  const whole = useQueries({ queries: views.map((view) => layerQuery({ view, query: query(view) })) });
+export function useLayerData(
+  views: LayerView[],
+  query: (view: LayerView) => LayerQuery | undefined,
+  focus?: Focus,
+): LoadedLayer[] {
+  const asked = views.map(query);
+  const whole = useQueries({
+    queries: views.map((view, i) => layerQuery({ view, query: asked[i] ?? {}, enabled: Boolean(asked[i]) })),
+  });
   const parts = useQueries({
     queries: views.map((view, i) =>
       layerQuery({
         view,
-        query: { ...query(view), ...focus },
-        enabled: Boolean(reader.hasParts && focus && whole[i]?.data?.binned),
+        query: { ...asked[i], ...focus },
+        enabled: Boolean(asked[i] && !asked[i]?.bbox && reader.hasParts && focus && whole[i]?.data?.binned),
       }),
     ),
   });
   const loaded = views.map((view, i): LoadedLayer => {
+    if (!asked[i]) return { view, loading: false, far: true };
     const [all, part] = [whole[i], parts[i]];
     const shown = all?.data?.binned && part?.data ? part : all;
     return {
@@ -84,4 +94,47 @@ export function useLayerData(views: LayerView[], query: (view: LayerView) => Lay
 }
 
 const same = (a: LoadedLayer, b: LoadedLayer) =>
-  a.view === b.view && a.data === b.data && a.total === b.total && a.loading === b.loading && a.failed === b.failed;
+  a.view === b.view &&
+  a.far === b.far &&
+  a.data === b.data &&
+  a.total === b.total &&
+  a.loading === b.loading &&
+  a.failed === b.failed;
+
+/**
+ * Has the server ask providers about the part of the map being looked at, for as long as the page is
+ * looked at. Whoever only moves past a place asks for nothing.
+ */
+export function useLook(ids: string[], bounds: Frame | undefined) {
+  const wanted = ids.join();
+  const place = bounds?.map((n) => n.toFixed(2)).join();
+  useEffect(() => {
+    if (!wanted || !place || !reader.look) return;
+    const look = reader.look;
+    const [west, south, east, north] = place.split(",").map(Number) as Frame;
+    let current = true;
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const later = (id: string, seconds: number) => {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        ask(id);
+      }, seconds * 1000);
+      timers.add(timer);
+    };
+    const ask = async (id: string) => {
+      if (document.hidden) return later(id, 5);
+      const report = await look(id, [west, south, east, north]).catch(() => undefined);
+      if (!current) return;
+      if (report?.state === "updated") {
+        queryClient.invalidateQueries({ queryKey: ["layer", id] });
+        queryClient.invalidateQueries({ queryKey: ["layers"] });
+      }
+      later(id, Math.max(10, report?.again_in_secs ?? 120));
+    };
+    for (const id of wanted.split(",")) later(id, 0.8);
+    return () => {
+      current = false;
+      for (const timer of timers) clearTimeout(timer);
+    };
+  }, [wanted, place]);
+}

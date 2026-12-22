@@ -6,7 +6,7 @@ mod provider;
 use atlas_api::{Mode, Server};
 use atlas_connector::{Batch, Connector, ConnectorError, FetchContext, FetchOutcome, async_trait};
 use atlas_core::domain::*;
-use atlas_core::{Atlas, Clock, MemorySecrets, NewUser, Options, SimClock, SystemClock, Viewer};
+use atlas_core::{Atlas, Clock, MapServers, MemorySecrets, NewUser, Options, SimClock, SystemClock, Viewer};
 use atlas_mcp::http_routes;
 use chrono::{Duration, DurationRound};
 use clap::Parser;
@@ -58,6 +58,10 @@ impl<C: Connector> Connector for Simulated<C> {
 
     async fn fetch(&self, ctx: &FetchContext) -> Result<FetchOutcome, ConnectorError> {
         self.inner.fetch(ctx).await
+    }
+
+    async fn fetch_area(&self, ctx: &FetchContext, area: BBox) -> Result<FetchOutcome, ConnectorError> {
+        self.inner.fetch_area(ctx, area).await
     }
 }
 
@@ -112,6 +116,47 @@ impl Connector for Sky {
     }
 }
 
+/// Two invented cameras of a river authority, with pictures that nobody could take for real ones.
+struct Cameras {
+    descriptor: SourceDescriptor,
+    base: String,
+}
+
+impl Cameras {
+    fn boxed(base: &str, id: &str, title: &str, lifecycle: Lifecycle) -> Arc<dyn Connector> {
+        let mut d = atlas_connector_cameras::FinlandRoadCameras::default().descriptor().clone();
+        (d.id, d.name, d.provider) = (id.into(), title.into(), "The invented authority of Lab".into());
+        (d.layers[0].id, d.layers[0].title) = (id.into(), title.into());
+        (d.hosts, d.simulated, d.lifecycle) = (vec!["127.0.0.1".into()], true, lifecycle);
+        d.license.attribution = "Simulated cameras".into();
+        d.known_limitations = vec!["Whoever shows these pictures to others has to ask the authority of Lab first.".into()];
+        d.coverage = Coverage { description: "The Rhine at Kaub".into(), bbox: BBox { west: 7.0, south: 49.5, east: 8.5, north: 50.5 } };
+        Arc::new(Cameras { descriptor: d, base: base.to_owned() })
+    }
+}
+
+#[async_trait]
+impl Connector for Cameras {
+    fn descriptor(&self) -> &SourceDescriptor {
+        &self.descriptor
+    }
+
+    async fn fetch(&self, ctx: &FetchContext) -> Result<FetchOutcome, ConnectorError> {
+        let id = &self.descriptor.id;
+        let picture = |n: u8| format!("{}/camera/{n}.png", self.base);
+        let camera = |key: &str, title: &str, position| Record {
+            geometry: Some(Geometry::Point(position)),
+            ..Record::new(id.as_str(), key, kinds::CAMERA, title, ctx.now, ctx.now).with_attr("picture_url", picture(1))
+        };
+        let north = if id == "lab-cameras" { 0.0 } else { 0.06 };
+        let records = vec![
+            camera("ferry", "Ferry landing, Lab", [7.75, 50.10 + north]).with_attr("views", serde_json::json!([picture(1), picture(2)])),
+            camera("bridge", "Bridge, Lab", [7.80, 50.06 + north]),
+        ];
+        Ok(FetchOutcome::Updated(Batch { records, complete: true, data_timestamp: Some(ctx.now), ..Default::default() }))
+    }
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
@@ -134,12 +179,23 @@ async fn main() -> anyhow::Result<()> {
         simulated(atlas_connector_avinor::AvinorFlights::with_base_url(&format!("{base}/avinor"), host, &["OSL"])),
         simulated(atlas_connector_dwd_uvi::DwdUvIndex::with_url(&format!("{base}/dwd/uvi.json"), host)),
         Arc::new(Sky(sky)) as Arc<dyn Connector>,
+        simulated(atlas_connector_aircraft::WorldAircraft::with_base_url(&format!("{base}/opensky"), host)),
+        simulated(atlas_connector_aircraft::NearbyAircraft::with_base_url(&format!("{base}/adsb"), host)),
+        Cameras::boxed(&base, "lab-cameras", "River cameras", Lifecycle::Pilot),
+        Cameras::boxed(&base, "ask-cameras", "Cameras with conditions", Lifecycle::RequiresReview),
     ];
     let listener = tokio::net::TcpListener::bind(args.addr).await?;
     let addr = listener.local_addr()?;
     let temporary = tempfile::tempdir()?;
     let dir = args.data_dir.unwrap_or_else(|| temporary.path().to_owned());
-    let atlas = Atlas::open(Options { clock, secrets: Arc::new(MemorySecrets::default()), connectors, ..Options::new(&dir) })?;
+    let options = Options {
+        clock,
+        secrets: Arc::new(MemorySecrets::default()),
+        connectors,
+        map_servers: MapServers { streets: format!("{base}/streets"), satellite: format!("{base}/satellite") },
+        ..Options::new(&dir)
+    };
+    let atlas = Atlas::open(options)?;
     let mode = if args.shared {
         if atlas.users()?.is_empty() {
             for (name, role) in [("admin", Role::Admin), ("analyst", Role::Analyst), ("viewer", Role::Viewer)] {
@@ -150,7 +206,8 @@ async fn main() -> anyhow::Result<()> {
     } else {
         Mode::Local { token: None }
     };
-    let ids: Vec<String> = atlas.sources(&Viewer::OPERATOR)?.into_iter().map(|s| s.descriptor.id).collect();
+    let all = atlas.sources(&Viewer::OPERATOR)?.into_iter();
+    let ids: Vec<String> = all.filter(|s| s.status.enabled && s.descriptor.on_demand.is_none()).map(|s| s.descriptor.id).collect();
     for id in ids {
         if let Err(e) = atlas.refresh(&id).await {
             eprintln!("{id}: {e}");

@@ -571,6 +571,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/layers/{id}/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the provider about the part of the Earth being looked at, if the layer needs that */
+        post: operations["postLayersLook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/load": {
         parameters: {
             query?: never;
@@ -784,7 +801,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The provider's preview picture of a satellite scene */
+        /** The preview of a satellite scene, or what a camera shows now */
         get: operations["getRecordsPreview"];
         put?: never;
         post?: never;
@@ -931,6 +948,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Whether detailed maps are fetched */
+        put: operations["putSettingsMap"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/network": {
         parameters: {
             query?: never;
@@ -1027,6 +1061,40 @@ export interface paths {
         put?: never;
         /** Ask the provider for new data now */
         post: operations["postSourcesRefresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tiles/satellite/{z}/{x}/{y}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A piece of the latest daily satellite picture */
+        get: operations["getTilesSatelliteById"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tiles/streets/{z}/{x}/{y}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A piece of the street map (Mapbox vector tile) */
+        get: operations["getTilesStreetsById"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1880,6 +1948,8 @@ export interface components {
             item: components["schemas"]["ApiKey"];
             secret: string;
         };
+        /** @description What this installation keeps of a source. */
+        Keeps: "versions" | "latest" | "nothing";
         LayerData: {
             /** @description Totals per cell instead of single features, because there are too many to draw. */
             binned: boolean;
@@ -1894,7 +1964,7 @@ export interface components {
             type: string;
         };
         /** @description Why a layer looks the way it does. An empty map is never left unexplained. */
-        LayerNote: ("data" | "source_unavailable" | "awaiting_first_refresh" | "source_disabled") | "no_events" | "no_coverage" | "no_history";
+        LayerNote: ("data" | "source_unavailable" | "awaiting_first_refresh" | "source_disabled") | "no_events" | "no_coverage" | "no_history" | "not_kept";
         /**
          * @description How one kind of record is drawn. The map renders from this alone, so a new source needs no
          *     change to the interface.
@@ -1912,6 +1982,15 @@ export interface components {
              * @default null
              */
             window_hours?: number | null;
+            /**
+             * @description What is seen at which distance.
+             * @default {
+             *       "from": 0,
+             *       "min_value": [],
+             *       "replaced_by": null
+             *     }
+             */
+            zoom?: components["schemas"]["ZoomRule"];
         };
         LayerStyle: {
             /** @description Accent colour as `#rrggbb`. */
@@ -1929,7 +2008,10 @@ export interface components {
              * @default []
              */
             radius_by_value?: number[][];
-            /** @description One of the map's marker shapes: `circle`, `ring`, `diamond`, `square`, `triangle`, `bar`, `plane`. */
+            /**
+             * @description One of the map's marker shapes: `circle`, `ring`, `diamond`, `square`, `triangle`, `bar`, `plane`,
+             *     `camera`, `drop`, `flame`, `wind`.
+             */
             shape: string;
         };
         /**
@@ -1939,8 +2021,14 @@ export interface components {
         LayerView: {
             coverage: components["schemas"]["Coverage"];
             group: string;
+            /** @description Whether earlier states can be shown. */
+            has_history: boolean;
             id: string;
             kind: string;
+            /** @description The source is off until somebody has read its conditions and switched it on. */
+            needs_review: boolean;
+            /** @description The layer is filled for the part of the Earth being looked at; see `/layers/{id}/look`. */
+            on_demand: boolean;
             simulated: boolean;
             source_id: string;
             source_name: string;
@@ -1954,6 +2042,15 @@ export interface components {
              * @default null
              */
             window_hours?: number | null;
+            /**
+             * @description What is seen at which distance.
+             * @default {
+             *       "from": 0,
+             *       "min_value": [],
+             *       "replaced_by": null
+             *     }
+             */
+            zoom?: components["schemas"]["ZoomRule"];
         };
         License: {
             /** @description The exact text the provider requires next to the data. */
@@ -2026,12 +2123,33 @@ export interface components {
             tested_from: string;
             unit: string;
         };
+        Look: {
+            bbox: components["schemas"]["BBox"];
+        };
+        LookReport: {
+            /**
+             * Format: uint64
+             * @description When asking again makes sense.
+             */
+            again_in_secs: number;
+            state: components["schemas"]["LookState"];
+        };
+        LookState: "offline" | "fresh" | "updated" | "paused" | "limit_reached" | "not_needed";
         Manifest: {
             manifest: unknown;
+        };
+        MapSettings: {
+            /**
+             * @description Fetch streets and satellite pictures for the places people look at.
+             * @default true
+             */
+            details?: boolean;
         };
         Meta: {
             /** @description `null` if nobody is signed in. */
             caller?: components["schemas"]["Who"] | null;
+            /** @description Streets and satellite pictures can be asked for at `/tiles/…`. */
+            detailed_map: boolean;
             /** @description `local` or `self_hosted` */
             mode: string;
             /** Format: date-time */
@@ -2381,6 +2499,25 @@ export interface components {
         };
         Offline: {
             offline: boolean;
+        };
+        /** @description Asked only about the part of the Earth somebody is looking at, and only while they do. */
+        OnDemand: {
+            /**
+             * Format: double
+             * @description Side of the square cells in degrees that are asked for. The same cell is asked for once,
+             *     however many people look at it.
+             */
+            cell_deg: number;
+            /**
+             * Format: uint64
+             * @description An answer counts as fresh for this long.
+             */
+            keep_secs: number;
+            /**
+             * Format: uint32
+             * @description Requests this installation makes in one day at most.
+             */
+            per_day: number;
         };
         Operand: {
             /** Format: date-time */
@@ -2764,6 +2901,7 @@ export interface components {
         };
         Settings: {
             data_dir: string;
+            map: components["schemas"]["MapSettings"];
             offline: boolean;
             offline_forced: boolean;
             research: components["schemas"]["ResearchSettings"];
@@ -2827,6 +2965,8 @@ export interface components {
             /** @description The only hosts the connector may contact. */
             hosts: string[];
             id: string;
+            /** @default versions */
+            keeps?: components["schemas"]["Keeps"];
             kinds: string[];
             /** @default [] */
             known_limitations?: string[];
@@ -2839,6 +2979,11 @@ export interface components {
              */
             min_interval_secs: number;
             name: string;
+            /**
+             * @description `null` for sources that are asked for everything on a schedule.
+             * @default null
+             */
+            on_demand?: components["schemas"]["OnDemand"] | null;
             policy: components["schemas"]["DataPolicy"];
             provider: string;
             provider_url: string;
@@ -3033,6 +3178,30 @@ export interface components {
             name: string;
             permissions: string[];
         };
+        /**
+         * @description From far away only what matters for the whole Earth is shown; the closer one looks, the more
+         *     appears. Zoom 0 is the whole Earth, 4 a continent, 7 a region, 10 a city, 14 a street.
+         */
+        ZoomRule: {
+            /**
+             * Format: double
+             * @description The layer appears from this zoom on. Layers that begin later than 4 are only ever asked for
+             *     in the part of the Earth being looked at.
+             * @default 0
+             */
+            from?: number;
+            /**
+             * @description `[zoom, smallest value]` pairs in rising order: from that zoom on, entries of at least that
+             *     value are shown. Empty means all of them.
+             * @default []
+             */
+            min_value?: number[][];
+            /**
+             * @description This layer gives way as soon as the named one has something to show for the same place.
+             * @default null
+             */
+            replaced_by?: string | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -3092,6 +3261,7 @@ export type IntegrationPreview = components['schemas']['IntegrationPreview'];
 export type IntegrationState = components['schemas']['IntegrationState'];
 export type IntegrationView = components['schemas']['IntegrationView'];
 export type Issued = components['schemas']['Issued'];
+export type Keeps = components['schemas']['Keeps'];
 export type LayerData = components['schemas']['LayerData'];
 export type LayerNote = components['schemas']['LayerNote'];
 export type LayerSpec = components['schemas']['LayerSpec'];
@@ -3103,7 +3273,11 @@ export type Load = components['schemas']['Load'];
 export type LoadLimits = components['schemas']['LoadLimits'];
 export type LoadView = components['schemas']['LoadView'];
 export type LocalForecast = components['schemas']['LocalForecast'];
+export type Look = components['schemas']['Look'];
+export type LookReport = components['schemas']['LookReport'];
+export type LookState = components['schemas']['LookState'];
 export type Manifest = components['schemas']['Manifest'];
+export type MapSettings = components['schemas']['MapSettings'];
 export type Meta = components['schemas']['Meta'];
 export type Metrics = components['schemas']['Metrics'];
 export type Mission = components['schemas']['Mission'];
@@ -3120,6 +3294,7 @@ export type NodeType = components['schemas']['NodeType'];
 export type NodeView = components['schemas']['NodeView'];
 export type OfficialForecastView = components['schemas']['OfficialForecastView'];
 export type Offline = components['schemas']['Offline'];
+export type OnDemand = components['schemas']['OnDemand'];
 export type Operand = components['schemas']['Operand'];
 export type Outcome = components['schemas']['Outcome'];
 export type Owner = components['schemas']['Owner'];
@@ -3176,6 +3351,7 @@ export type WaterView = components['schemas']['WaterView'];
 export type WeatherBeside = components['schemas']['WeatherBeside'];
 export type WeatherValue = components['schemas']['WeatherValue'];
 export type Who = components['schemas']['Who'];
+export type ZoomRule = components['schemas']['ZoomRule'];
 export type $defs = Record<string, never>;
 export interface operations {
     getActivity: {
@@ -4462,6 +4638,41 @@ export interface operations {
             };
         };
     };
+    postLayersLook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Look"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookReport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getLoad: {
         parameters: {
             query?: never;
@@ -4908,7 +5119,10 @@ export interface operations {
     };
     getRecordsPreview: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description For cameras that look in several directions, counted from 0. */
+                view?: number;
+            };
             header?: never;
             path: {
                 id: string;
@@ -5225,6 +5439,39 @@ export interface operations {
             };
         };
     };
+    putSettingsMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MapSettings"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     putSettingsNetwork: {
         parameters: {
             query?: never;
@@ -5402,6 +5649,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefreshReport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getTilesSatelliteById: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                z: string;
+                x: string;
+                y: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getTilesStreetsById: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                z: string;
+                x: string;
+                y: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-protobuf": string;
                 };
             };
             /** @description Error */

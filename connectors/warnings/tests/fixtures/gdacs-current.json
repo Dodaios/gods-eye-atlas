@@ -1,0 +1,253 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     165.4691,
+     55.5117
+    ]
+   },
+   "properties": {
+    "eventtype": "EQ",
+    "eventid": 1583838,
+    "episodeid": 1753878,
+    "eventname": "",
+    "name": "Earthquake in Russia",
+    "description": "Earthquake in Russia",
+    "url": {
+     "geometry": "https://www.gdacs.org/gdacsapi/api/polygons/getgeometry?eventtype=EQ&eventid=1583838&episodeid=1753878",
+     "report": "https://www.gdacs.org/report.aspx?eventid=1583838&episodeid=1753878&eventtype=EQ",
+     "details": "https://www.gdacs.org/gdacsapi/api/events/geteventdata?eventtype=EQ&eventid=1583838"
+    },
+    "alertlevel": "Green",
+    "alertscore": 1,
+    "episodealertlevel": "Green",
+    "episodealertscore": 0.0,
+    "istemporary": "false",
+    "iscurrent": "true",
+    "country": "Russia",
+    "fromdate": "2026-12-22T11:33:18",
+    "todate": "2026-12-22T11:33:18",
+    "datemodified": "2026-12-22T12:40:04",
+    "iso3": "RUS",
+    "source": "NEIC",
+    "sourceid": "",
+    "severitydata": {
+     "severity": 4.5,
+     "severitytext": "Magnitude 4.5M, Depth:10km",
+     "severityunit": "M"
+    }
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     76.87,
+     45.092
+    ]
+   },
+   "properties": {
+    "eventtype": "DR",
+    "eventid": 1027491,
+    "episodeid": 16,
+    "eventname": "Central Asia-2026",
+    "name": "Drought in China, Kazakhstan, Mongolia",
+    "description": "Drought in China, Kazakhstan, Mongolia",
+    "url": {
+     "geometry": "https://www.gdacs.org/gdacsapi/api/polygons/getgeometry?eventtype=DR&eventid=1027491&episodeid=16",
+     "report": "https://www.gdacs.org/report.aspx?eventid=1027491&episodeid=16&eventtype=DR",
+     "details": "https://www.gdacs.org/gdacsapi/api/events/geteventdata?eventtype=DR&eventid=1027491"
+    },
+    "alertlevel": "Green",
+    "alertscore": 1,
+    "episodealertlevel": "Green",
+    "episodealertscore": 0.25,
+    "istemporary": "false",
+    "iscurrent": "false",
+    "country": "China, Kazakhstan, Mongolia",
+    "fromdate": "2026-06-21T00:00:00",
+    "todate": "2026-12-22T08:38:04",
+    "datemodified": "2026-12-22T08:38:04",
+    "iso3": "CHN",
+    "source": "GDO",
+    "sourceid": "",
+    "severitydata": {
+     "severity": 138917.0,
+     "severitytext": "Minor impact for agricultural drought in 138917 km2",
+     "severityunit": "km2"
+    }
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -69.766,
+     8.664
+    ]
+   },
+   "properties": {
+    "eventtype": "DR",
+    "eventid": 1023877,
+    "episodeid": 18,
+    "eventname": "Northern South America, Panama Isthmus-2026",
+    "name": "Drought in Aruba, Bolivia, Brazil, Colombia, , Guyana, Panama, Peru, Suriname, Venezuela",
+    "description": "Drought in Aruba, Bolivia, Brazil, Colombia, , Guyana, Panama, Peru, Suriname, Venezuela",
+    "url": {
+     "geometry": "https://www.gdacs.org/gdacsapi/api/polygons/getgeometry?eventtype=DR&eventid=1023877&episodeid=18",
+     "report": "https://www.gdacs.org/report.aspx?eventid=1023877&episodeid=18&eventtype=DR",
+     "details": "https://www.gdacs.org/gdacsapi/api/events/geteventdata?eventtype=DR&eventid=1023877"
+    },
+    "alertlevel": "Orange",
+    "alertscore": 2,
+    "episodealertlevel": "Orange",
+    "episodealertscore": 1.25,
+    "istemporary": "false",
+    "iscurrent": "false",
+    "country": "Aruba, Bolivia, Brazil, Colombia, , Guyana, Panama, Peru, Suriname, Venezuela",
+    "fromdate": "2022-09-21T00:00:00",
+    "todate": "2026-12-22T08:37:55",
+    "datemodified": "2026-12-22T08:37:56",
+    "iso3": "ABW",
+    "source": "GDO",
+    "sourceid": "",
+    "severitydata": {
+     "severity": 1596016.0,
+     "severitytext": "Medium impact for agricultural drought in 1596016 km2",
+     "severityunit": "km2"
+    }
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -147.0,
+     -10.3
+    ]
+   },
+   "properties": {
+    "eventtype": "TC",
+    "eventid": 1001357,
+    "episodeid": 1,
+    "eventname": "EIGHT-26",
+    "name": "Tropical Cyclone EIGHT-26",
+    "description": "Tropical Cyclone EIGHT-26",
+    "url": {
+     "geometry": "https://www.gdacs.org/gdacsapi/api/polygons/getgeometry?eventtype=TC&eventid=1001357&episodeid=1",
+     "report": "https://www.gdacs.org/report.aspx?eventid=1001357&episodeid=1&eventtype=TC",
+     "details": "https://www.gdacs.org/gdacsapi/api/events/geteventdata?eventtype=TC&eventid=1001357"
+    },
+    "alertlevel": "Green",
+    "alertscore": 1,
+    "episodealertlevel": "Green",
+    "episodealertscore": 1.0,
+    "istemporary": "false",
+    "iscurrent": "true",
+    "country": "French Polynesia",
+    "fromdate": "2026-12-22T06:00:00",
+    "todate": "2026-12-22T06:00:00",
+    "datemodified": "2026-12-22T13:20:00",
+    "iso3": "PYF",
+    "source": "JTWC",
+    "sourceid": "",
+    "countryonland": "",
+    "severitydata": {
+     "severity": 120.3696,
+     "severitytext": "Tropical Storm (maximum wind speed of 120 km/h)",
+     "severityunit": "km/h"
+    }
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     9.96,
+     44.1132
+    ]
+   },
+   "properties": {
+    "eventtype": "FL",
+    "eventid": 1104328,
+    "episodeid": 5,
+    "eventname": "",
+    "name": "Flood in Italy",
+    "description": "Flood in Italy",
+    "url": {
+     "geometry": "https://www.gdacs.org/gdacsapi/api/polygons/getgeometry?eventtype=FL&eventid=1104328&episodeid=5",
+     "report": "https://www.gdacs.org/report.aspx?eventid=1104328&episodeid=5&eventtype=FL",
+     "details": "https://www.gdacs.org/gdacsapi/api/events/geteventdata?eventtype=FL&eventid=1104328"
+    },
+    "alertlevel": "Green",
+    "alertscore": 1,
+    "episodealertlevel": "Green",
+    "episodealertscore": 0.5,
+    "istemporary": "false",
+    "iscurrent": "true",
+    "country": "Italy",
+    "fromdate": "2026-12-17T01:00:00",
+    "todate": "2026-12-22T01:00:00",
+    "datemodified": "2026-12-22T12:34:36",
+    "iso3": "ITA",
+    "source": "GLOFAS",
+    "sourceid": "",
+    "severitydata": {
+     "severity": 0.0,
+     "severitytext": "Magnitude 0 ",
+     "severityunit": ""
+    }
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     20.1255,
+     7.9547
+    ]
+   },
+   "properties": {
+    "eventtype": "WF",
+    "eventid": 1034692,
+    "episodeid": 1,
+    "eventname": "",
+    "name": "Forest fires in Central African Republic",
+    "description": "Forest fires in Central African Republic",
+    "url": {
+     "geometry": "https://www.gdacs.org/gdacsapi/api/polygons/getgeometry?eventtype=WF&eventid=1034692&episodeid=1",
+     "report": "https://www.gdacs.org/report.aspx?eventid=1034692&episodeid=1&eventtype=WF",
+     "details": "https://www.gdacs.org/gdacsapi/api/events/geteventdata?eventtype=WF&eventid=1034692"
+    },
+    "alertlevel": "Green",
+    "alertscore": 1,
+    "episodealertlevel": "Green",
+    "episodealertscore": 0.5,
+    "istemporary": "false",
+    "iscurrent": "true",
+    "country": "Central African Republic",
+    "fromdate": "2026-12-17T00:00:00",
+    "todate": "2026-12-21T00:00:00",
+    "datemodified": "2026-12-22T12:01:27",
+    "iso3": "CAF",
+    "source": "GWIS",
+    "sourceid": "",
+    "severitydata": {
+     "severity": 5797.0,
+     "severitytext": "Green impact for forestfire in 5797 ha",
+     "severityunit": "ha"
+    }
+   }
+  }
+ ],
+ "bbox": null
+}

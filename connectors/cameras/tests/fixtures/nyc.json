@@ -1,0 +1,7 @@
+[
+{"id":"00000000-0000-4000-8000-000000000001","name":"Example Av @ 1 St","latitude":40.771111,"longitude":-73.971111,"area":"Manhattan","isOnline":"true","imageUrl":"https://webcams.nyctmc.org/api/cameras/00000000-0000-4000-8000-000000000001/image"},
+{"id":"00000000-0000-4000-8000-000000000002","name":"Closed Pkwy E/B @ Example Rd","latitude":40.852222,"longitude":-73.862222,"area":"Bronx","isOnline":"false","imageUrl":"https://webcams.nyctmc.org/api/cameras/00000000-0000-4000-8000-000000000002/image"},
+{"id":"00000000-0000-4000-8000-000000000003","name":"C9-EXP-09-EB_at_EXA_Int-Ex9","latitude":40.623333,"longitude":-74.173333,"area":"Staten Island","isOnline":"true","imageUrl":"https://webcams.nyctmc.org/api/cameras/00000000-0000-4000-8000-000000000003/image"},
+{"id":"00000000-0000-4000-8000-000000000004","name":"Example Tun Approach(Bet 1Ave & 2Ave) @ W3 ST ","latitude":40.754444,"longitude":-73.994444,"area":"Manhattan","isOnline":"true","imageUrl":"https://webcams.nyctmc.org/api/cameras/00000000-0000-4000-8000-000000000004/image"},
+{"id":"00000000-0000-4000-8000-000000000005","name":"Example Plaza","latitude":40.675555,"longitude":-73.965555,"area":"Brooklyn","isOnline":"true","imageUrl":"https://webcams.nyctmc.org/api/cameras/00000000-0000-4000-8000-000000000005/image"}
+]

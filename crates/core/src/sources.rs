@@ -20,7 +20,7 @@ pub(crate) struct SourceEntry {
     /// Digest of the approved manifest, if the source comes from one.
     pub manifest: Option<String>,
     fetcher: Mutex<Option<Fetcher>>,
-    busy: tokio::sync::Mutex<()>,
+    pub(crate) busy: tokio::sync::Mutex<()>,
     /// Already waiting for its turn.
     queued: AtomicBool,
 }
@@ -51,8 +51,15 @@ pub struct RefreshReport {
     pub bytes: u64,
 }
 
+/// NASA's natural events need no code of their own: the description that serves as an example for
+/// everybody is also what the program uses itself.
+fn described(manifest: &str) -> Option<Arc<dyn Connector>> {
+    let m = serde_json::from_str(manifest).ok()?;
+    Some(Arc::new(atlas_connector_generic::GenericConnector::new(m).ok()?))
+}
+
 pub fn builtin_connectors() -> Vec<Arc<dyn Connector>> {
-    vec![
+    let mut all: Vec<Arc<dyn Connector>> = vec![
         Arc::new(atlas_connector_usgs::UsgsEarthquakes::default()),
         Arc::new(atlas_connector_pegelonline::WaterLevels::default()),
         Arc::new(atlas_connector_pegelonline::WaterForecasts::default()),
@@ -60,7 +67,25 @@ pub fn builtin_connectors() -> Vec<Arc<dyn Connector>> {
         Arc::new(atlas_connector_dwd_uvi::DwdUvIndex::default()),
         Arc::new(atlas_connector_noaa_gfs::NoaaGfs::default()),
         Arc::new(atlas_connector_sentinel2::SentinelScenes::default()),
-    ]
+        Arc::new(atlas_connector_aircraft::WorldAircraft::default()),
+        Arc::new(atlas_connector_aircraft::NearbyAircraft::default()),
+        Arc::new(atlas_connector_stations::AirportWeather::default()),
+        Arc::new(atlas_connector_stations::OceanBuoys::default()),
+        Arc::new(atlas_connector_stations::Aurora::default()),
+        Arc::new(atlas_connector_environment::ActiveFires::default()),
+        Arc::new(atlas_connector_environment::AirQuality::default()),
+        Arc::new(atlas_connector_environment::UsRiverGauges::default()),
+        Arc::new(atlas_connector_warnings::GdacsAlerts::default()),
+        Arc::new(atlas_connector_warnings::UsWeatherAlerts::default()),
+        Arc::new(atlas_connector_warnings::DwdWarnings::default()),
+        Arc::new(atlas_connector_cameras::NycCameras::default()),
+        Arc::new(atlas_connector_cameras::LondonCameras::default()),
+        Arc::new(atlas_connector_cameras::FinlandRoadCameras::default()),
+        Arc::new(atlas_connector_cameras::CaliforniaCameras::default()),
+        Arc::new(atlas_connector_cameras::SingaporeCameras::default()),
+    ];
+    all.extend(described(include_str!("../../../data/examples/nasa-eonet.manifest.json")));
+    all
 }
 
 /// A repeatable offset per source, so that sources with the same interval do not all start at once.
@@ -113,7 +138,7 @@ impl Atlas {
         Ok(self.entry(id)?.connector.descriptor().clone())
     }
 
-    fn health(&self, id: &str) -> Result<HealthRow> {
+    pub(crate) fn health(&self, id: &str) -> Result<HealthRow> {
         Ok(self.0.db.health(id)?.unwrap_or(HealthRow { source_id: id.to_owned(), ..Default::default() }))
     }
 
@@ -145,7 +170,7 @@ impl Atlas {
             last_success: h.last_success,
             data_timestamp: h.data_timestamp,
             data_age_secs: h.data_timestamp.or(h.last_success).map(|t| (now - t).num_seconds().max(0)),
-            next_refresh: (h.enabled && !offline && !d.hosts.is_empty()).then(|| next_refresh(d, &h, now)),
+            next_refresh: (h.enabled && !offline && !d.hosts.is_empty() && d.on_demand.is_none()).then(|| next_refresh(d, &h, now)),
             consecutive_failures: h.consecutive_failures,
             last_error: h.last_error,
             record_count: count,
@@ -175,6 +200,9 @@ impl Atlas {
         h.suspended_until = None;
         h.consecutive_failures = 0;
         self.0.db.set_health(&h)?;
+        if !enabled {
+            self.0.sky.clear(id);
+        }
         let name = &entry.connector.descriptor().name;
         let mut a = Activity::new(
             Stream::System,
@@ -200,7 +228,7 @@ impl Atlas {
         Ok(())
     }
 
-    fn fetcher(&self, entry: &SourceEntry) -> Result<Fetcher, ConnectorError> {
+    pub(crate) fn fetcher(&self, entry: &SourceEntry) -> Result<Fetcher, ConnectorError> {
         let mut slot = entry.fetcher.lock().expect("fetcher lock");
         if let Some(f) = &*slot {
             return Ok(f.clone());
@@ -229,6 +257,9 @@ impl Atlas {
         let h = self.health(id)?;
         if d.hosts.is_empty() {
             return Err(AtlasError::Conflict(format!("{} has no address; import a file instead", d.name)));
+        }
+        if d.on_demand.is_some() {
+            return Err(AtlasError::Conflict(format!("{} is asked when somebody looks closely at a place on the map", d.name)));
         }
         if !h.enabled {
             return Err(AtlasError::Conflict(format!("{} is disabled", d.name)));
@@ -296,11 +327,24 @@ impl Atlas {
     }
 
     /// Checks a batch against what the source declared, then stores it.
-    pub(crate) fn store(&self, d: &SourceDescriptor, mut batch: Batch, now: Timestamp, report: &mut RefreshReport) -> Result<IngestReport> {
+    pub(crate) fn store(&self, d: &SourceDescriptor, batch: Batch, now: Timestamp, report: &mut RefreshReport) -> Result<IngestReport> {
+        self.store_part(d, "all", batch, now, report)
+    }
+
+    /// The same for one part of the Earth. `part` names it for sources that keep nothing.
+    pub(crate) fn store_part(
+        &self,
+        d: &SourceDescriptor,
+        part: &str,
+        mut batch: Batch,
+        now: Timestamp,
+        report: &mut RefreshReport,
+    ) -> Result<IngestReport> {
         let foreign = |s: &str| s != d.id;
         if batch.records.iter().any(|r| foreign(&r.source_id) || !d.kinds.contains(&r.kind))
             || batch.series.iter().any(|s| foreign(&s.series.source_id))
             || batch.grids.iter().any(|g| foreign(&g.source_id))
+            || if d.keeps == Keeps::Nothing { !batch.records.is_empty() } else { !batch.moving.is_empty() }
         {
             return Err(AtlasError::Internal(format!("{} delivered data it did not declare", d.id)));
         }
@@ -312,16 +356,30 @@ impl Atlas {
                 false
             }
         });
-        let mut ingest = self.0.db.ingest_records(&batch.records, now)?;
-        if batch.complete {
-            let unread: Vec<_> = batch.unread_keys.iter().map(|k| format!("{}:{k}", d.id)).collect();
-            let listed = batch.records.iter().map(|r| &r.id).chain(&unread).map(String::as_str).collect();
-            ingest.changes.extend(self.0.db.withdraw_missing(&d.id, &listed, now)?.changes);
-        }
+        let unread: Vec<_> = batch.unread_keys.iter().map(|k| format!("{}:{k}", d.id)).collect();
+        let listed = batch.records.iter().map(|r| &r.id).chain(&unread).map(String::as_str).collect();
+        let ingest = match d.keeps {
+            Keeps::Versions => {
+                let mut ingest = self.0.db.ingest_records(&batch.records, now)?;
+                if batch.complete {
+                    ingest.changes.extend(self.0.db.withdraw_missing(&d.id, &listed, now)?.changes);
+                }
+                ingest
+            }
+            Keeps::Latest => {
+                let ingest = self.0.db.ingest_latest(&batch.records, now)?;
+                if batch.complete {
+                    self.0.db.forget(&d.id, Some(&listed), None)?;
+                }
+                ingest
+            }
+            Keeps::Nothing => Default::default(),
+        };
+        let moving = if d.keeps == Keeps::Nothing { self.0.sky.put(d, part, batch.moving, now) } else { 0 };
         report.series_points = self.0.db.ingest_series(&batch.series, now)?;
         self.0.db.put_grids(&batch.grids)?;
         let count = |k: ChangeKind| ingest.changes.iter().filter(|c| c.kind == k).count();
-        report.new = count(ChangeKind::New);
+        report.new = count(ChangeKind::New) + moving;
         report.revised = count(ChangeKind::Revised);
         report.withdrawn = count(ChangeKind::Withdrawn);
         report.unchanged = ingest.unchanged;
@@ -339,8 +397,8 @@ impl Atlas {
         now: Timestamp,
     ) {
         let mut entries = Vec::new();
-        // The first delivery is an inventory, not news.
-        if !first {
+        // The first delivery is an inventory, not news, and so is every one of a network of stations.
+        if !first && d.keeps == Keeps::Versions {
             let mut changes: Vec<_> =
                 changes.into_iter().filter(|c| c.kind != ChangeKind::Revised || c.changed.iter().any(|f| f != "published_at")).collect();
             changes.sort_by_key(|c| c.record.event_time);
@@ -380,7 +438,7 @@ impl Atlas {
     }
 
     /// Keeps everything already stored and slows down.
-    fn record_failure(&self, id: &str, d: &SourceDescriptor, e: &ConnectorError, now: Timestamp, ms: u64) -> AtlasError {
+    pub(crate) fn record_failure(&self, id: &str, d: &SourceDescriptor, e: &ConnectorError, now: Timestamp, ms: u64) -> AtlasError {
         let error = AtlasError::Unavailable(e.to_string());
         if matches!(e, ConnectorError::Offline) {
             return error; // The operator's choice, not a fault of the source.
@@ -390,6 +448,10 @@ impl Atlas {
         h.last_error = Some(e.to_string());
         h.suspended_until = match e {
             ConnectorError::RateLimited { retry_after: Some(t) } => Some(now + Duration::seconds(t.as_secs().min(86_400) as i64)),
+            // Without a schedule of its own such a source would be asked again by the next look.
+            ConnectorError::RateLimited { .. } if d.on_demand.is_some() => {
+                Some(now + Duration::minutes(2i64 << h.consecutive_failures.min(4)))
+            }
             _ if h.consecutive_failures >= FAILURES_BEFORE_PAUSE => {
                 let factor = 1i64 << (h.consecutive_failures - FAILURES_BEFORE_PAUSE).min(8);
                 let pause = (d.update_interval_secs.max(60) as i64).saturating_mul(factor).min(3600).max(d.min_interval_secs as i64);
@@ -423,7 +485,8 @@ impl Atlas {
             for e in atlas.entries() {
                 let d = e.connector.descriptor();
                 let h = atlas.health(&d.id)?;
-                if h.enabled && !d.hosts.is_empty() && next_refresh(d, &h, now) <= now && !e.queued.swap(true, Ordering::Relaxed) {
+                let scheduled = !d.hosts.is_empty() && d.on_demand.is_none();
+                if h.enabled && scheduled && next_refresh(d, &h, now) <= now && !e.queued.swap(true, Ordering::Relaxed) {
                     due.push(e);
                 }
             }

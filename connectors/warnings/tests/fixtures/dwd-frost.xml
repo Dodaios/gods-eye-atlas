@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+  <identifier>2.49.0.0.276.0.DWD.PVW.1797939600000.a44404a6-3714-4b61-967e-c6f93d08a855.ENG</identifier>
+  <sender>opendata@dwd.de</sender>
+  <sent>2026-12-22T12:40:00+01:00</sent>
+  <status>Actual</status>
+  <msgType>Alert</msgType>
+  <source>PVW</source>
+  <scope>Public</scope>
+  <code>id:2.49.0.0.276.0.DWD.PVW.1797939600000.a44404a6-3714-4b61-967e-c6f93d08a855</code>
+  <info>
+    <language>en</language>
+    <category>Met</category>
+    <event>frost</event>
+    <responseType>Prepare</responseType>
+    <urgency>Immediate</urgency>
+    <severity>Minor</severity>
+    <certainty>Likely</certainty>
+    <eventCode>
+      <valueName>PROFILE_VERSION</valueName>
+      <value>2.1.14</value>
+    </eventCode>
+    <eventCode>
+      <valueName>LICENSE</valueName>
+      <value>© GeoBasis-DE / BKG 2021 (Daten modifiziert)</value>
+    </eventCode>
+    <eventCode>
+      <valueName>II</valueName>
+      <value>22</value>
+    </eventCode>
+    <eventCode>
+      <valueName>GROUP</valueName>
+      <value>FROST</value>
+    </eventCode>
+    <eventCode>
+      <valueName>AREA_COLOR</valueName>
+      <value>255 235 59</value>
+    </eventCode>
+    <effective>2026-12-22T12:40:00+01:00</effective>
+    <onset>2026-12-22T22:00:00+01:00</onset>
+    <expires>2026-12-23T10:00:00+01:00</expires>
+    <senderName>Deutscher Wetterdienst</senderName>
+    <headline>Official WARNING of FROST</headline>
+    <description>There is a risk of frost (level 1 of 2).
+Minimum temperature: &gt; -1 °C</description>
+    <instruction>Hazard(s) to expect: possible frost damage. 
+Recommendations for what to do: 
+If necessary, take precautions against frost.</instruction>
+    <web>https://dwd.de/warnungen</web>
+    <contact>Deutscher Wetterdienst</contact>
+    <parameter>
+      <valueName>minimum temperature</valueName>
+      <value>&gt;-1 [°C]</value>
+    </parameter>
+    <area>
+      <areaDesc>polygonal event area</areaDesc>
+      <polygon>48.95008,12.656003 49.007351,12.651648 49.112071,12.71607 49.173273,12.796006 49.225859,12.826022 49.303174,12.714696 49.340991,12.813872 49.304242,13.029168 49.173043,13.17121 49.04317,13.391695 48.941858,13.508662 48.944468,13.611414 48.88607,13.737653 48.731555,13.817706 48.575626,13.80334 48.569027,13.59754 48.548703,13.438893 48.588514,13.318776 48.649279,13.289747 48.699891,13.201271 48.742764,13.068249 48.793063,13.011248 48.803644,12.876588 48.888906,12.836837 48.885564,12.733636 48.933258,12.647468 48.95008,12.656003</polygon>
+      <altitude>0.0</altitude>
+      <ceiling>9842.5197</ceiling>
+    </area>
+    <area>
+      <areaDesc>polygonal event area</areaDesc>
+      <polygon>48.458012,10.034322 48.480343,10.195566 48.520215,10.268776 48.60398,10.296823 48.68355,10.271227 48.667624,10.389543 48.670659,10.464957 48.744604,10.424124 48.808807,10.443374 48.907764,10.442642 48.977175,10.410451 49.03188,10.333982 49.05928,10.256956 49.094252,10.21518 49.155514,10.198009 49.211217,10.125524 49.265751,10.22916 49.32403,10.218847 49.352612,10.246503 49.434071,10.265705 49.412488,10.387069 49.423673,10.474494 49.409838,10.556126 49.333644,10.590764 49.234331,10.640192 49.250794,10.744547 49.198321,10.837923 49.132005,10.906238 49.097031,10.886617 49.047501,10.976708 49.122269,11.08052 49.173549,11.157266 49.152666,11.218226 49.075678,11.294015 48.958654,11.280391 48.908841,11.217061 48.889814,11.095766 48.91303,11.016354 48.82212,11.034096 48.79641,11.144319 48.721656,10.999926 48.728299,10.862957 48.686773,10.767329 48.618983,10.779707 48.528586,10.732822 48.490102,10.642399 48.47529,10.513967 48.507168,10.398867 48.423444,10.328778 48.41358,10.22252 48.393148,10.13095 48.342148,10.082425 48.437153,10.028062 48.458012,10.034322</polygon>
+      <altitude>0.0</altitude>
+      <ceiling>9842.5197</ceiling>
+    </area>
+    <area>
+      <areaDesc>Große Kreisstadt Dillingen a.d. Donau</areaDesc>
+      <geocode>
+        <valueName>WARNCELLID</valueName>
+        <value>809773125</value>
+      </geocode>
+      <altitude>0.0</altitude>
+      <ceiling>9842.5197</ceiling>
+    </area>
+    <area>
+      <areaDesc>Gemeinde Buttenwiesen</areaDesc>
+      <geocode>
+        <valueName>WARNCELLID</valueName>
+        <value>809773122</value>
+      </geocode>
+      <altitude>0.0</altitude>
+      <ceiling>9842.5197</ceiling>
+    </area>
+    <area>
+      <areaDesc>Mitgliedsgemeinde in Verwaltungsgemeinschaft Glött</areaDesc>
+      <geocode>
+        <valueName>WARNCELLID</valueName>
+        <value>809773133</value>
+      </geocode>
+      <altitude>0.0</altitude>
+      <ceiling>9842.5197</ceiling>
+    </area>
+    <area>
+      <areaDesc>Stadt Leipheim</areaDesc>
+      <geocode>
+        <valueName>WARNCELLID</valueName>
+        <value>809774155</value>
+      </geocode>
+      <altitude>0.0</altitude>
+      <ceiling>9842.5197</ceiling>
+    </area>
+  </info>
+</alert>

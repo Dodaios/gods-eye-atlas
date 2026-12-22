@@ -21,6 +21,8 @@ type State = {
   heat: Record<string, boolean>;
   weather: Weather;
   globe: boolean;
+  /** The Earth as a weather satellite saw it yesterday, in place of the drawn map. */
+  satellite: boolean;
   /** Nothing until the map has been drawn once. */
   camera?: Camera;
   /** Hours before now that the timeline covers. */
@@ -57,6 +59,7 @@ export const useStore = create<State & Actions>()(
       heat: {},
       weather: { field: "temperature_2m", isobars: false, wind: false },
       globe: false,
+      satellite: false,
       range: 168,
       minMagnitude: 0,
       savedViews: [],
@@ -71,11 +74,25 @@ export const useStore = create<State & Actions>()(
     {
       name: "atlas-view",
       version: 1,
-      partialize: ({ layers, heat, weather, globe, camera, range, minMagnitude, savedViews, leftOpen, rightOpen, language }) => ({
+      partialize: ({
         layers,
         heat,
         weather,
         globe,
+        satellite,
+        camera,
+        range,
+        minMagnitude,
+        savedViews,
+        leftOpen,
+        rightOpen,
+        language,
+      }) => ({
+        layers,
+        heat,
+        weather,
+        globe,
+        satellite,
         camera,
         range,
         minMagnitude,

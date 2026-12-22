@@ -5,6 +5,7 @@ import type {
   GridView,
   LayerData,
   LayerView,
+  LookReport,
   Place,
   RecordView,
   Revision,
@@ -35,7 +36,13 @@ export type SourceInfo = Pick<
     Partial<SourceView["status"]>;
 };
 
-export type Meta = { version: string; offline: boolean; generated_at?: string; attribution?: Attribution[] };
+export type Meta = {
+  version: string;
+  offline: boolean;
+  detailed_map?: boolean;
+  generated_at?: string;
+  attribution?: Attribution[];
+};
 
 export type LayerQuery = { at?: string; window_hours?: number; min_value?: number; limit?: number; cell?: number; bbox?: string };
 
@@ -51,8 +58,12 @@ export interface Reader {
   layer(id: string, query: LayerQuery): Promise<LayerData>;
   record(id: string): Promise<RecordView>;
   revisions(id: string): Promise<Revision[]>;
-  /** An address the browser may load as an image, or nothing. */
-  preview(record: RecordView): string | undefined;
+  /** An address the browser may load as an image, or nothing. Cameras may look in several directions. */
+  preview(record: RecordView, view?: number): string | undefined;
+  /** Where pieces of the detailed maps come from, if there are any. */
+  readonly tiles?: string;
+  /** Has the providers of a layer asked about a part of the map, where that is needed. */
+  look?(layer: string, bbox: [number, number, number, number]): Promise<LookReport>;
   grids(): Promise<Grid[]>;
   grid(metric: string, at: string): Promise<GridView>;
   weather(lat: number, lon: number, at?: string): Promise<WeatherValue[]>;

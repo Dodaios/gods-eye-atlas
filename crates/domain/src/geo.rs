@@ -113,7 +113,16 @@ impl Geometry {
             return *p;
         }
         let b = self.bbox();
-        [(b.west + b.east) / 2.0, (b.south + b.north) / 2.0]
+        let lat = (b.south + b.north) / 2.0;
+        if b.west <= -180.0 && b.east >= 180.0 {
+            // An area cut in two at the 180th meridian: the middle is there and not at Greenwich.
+            let around = self.positions().into_iter().map(|[lon, _]| lon.rem_euclid(360.0));
+            let (west, east) = around.fold((f64::MAX, f64::MIN), |(w, e), lon| (w.min(lon), e.max(lon)));
+            if east - west < b.east - b.west {
+                return [normalize_longitude((west + east) / 2.0), lat];
+            }
+        }
+        [(b.west + b.east) / 2.0, lat]
     }
 }
 
@@ -228,5 +237,13 @@ mod tests {
             let (x, y) = (haversine_km([a,b],[c,d]), haversine_km([c,d],[a,b]));
             prop_assert!((x - y).abs() < 1e-6 && x <= 20016.0);
         }
+    }
+
+    #[test]
+    fn the_middle_of_an_area_across_the_date_line_is_there() {
+        let part = |w: f64, e: f64| vec![vec![[w, 50.0], [e, 50.0], [e, 54.0], [w, 54.0], [w, 50.0]]];
+        let islands = Geometry::MultiPolygon(vec![part(176.0, 180.0), part(-180.0, -172.0)]);
+        assert_eq!(islands.center(), [-178.0, 52.0]);
+        assert_eq!(Geometry::Polygon(part(-170.0, 170.0)).center(), [0.0, 52.0]);
     }
 }

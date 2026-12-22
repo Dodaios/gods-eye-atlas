@@ -14,6 +14,7 @@ mod imagery;
 mod integrations;
 mod journal;
 mod load;
+mod look;
 mod maintenance;
 mod missions;
 pub mod places;
@@ -21,7 +22,9 @@ mod publish;
 mod read;
 mod research;
 mod secrets;
+mod sky;
 mod sources;
+mod tiles;
 mod tools;
 mod transport;
 
@@ -34,12 +37,14 @@ pub use forecasts::{ForecastView, OfficialForecastView};
 pub use integrations::{ImportReport, IntegrationPreview, IntegrationView};
 pub use journal::ActivityFilter;
 pub use load::{Load, LoadLimits, LoadProbe, LoadView, Pressure, SystemLoad};
+pub use look::{LookReport, LookState};
 pub use missions::{MissionDraft, MissionView};
 pub use publish::PublishReport;
 pub use read::*;
 pub use research::ResearchSettings;
 pub use secrets::{EnvSecrets, MemorySecrets, SecretStore};
 pub use sources::{RefreshReport, SourceView, builtin_connectors};
+pub use tiles::{Background, MapServers, MapSettings};
 pub use tools::{ToolInfo, ToolResult};
 pub use transport::WeatherBeside;
 
@@ -139,6 +144,8 @@ pub struct Options {
     pub secrets: Arc<dyn SecretStore>,
     pub connectors: Vec<Arc<dyn Connector>>,
     pub load: Arc<dyn LoadProbe>,
+    /// Where detailed maps come from.
+    pub map_servers: MapServers,
 }
 
 impl Options {
@@ -150,6 +157,7 @@ impl Options {
             secrets: Arc::new(EnvSecrets),
             connectors: builtin_connectors(),
             load: Arc::new(SystemLoad::default()),
+            map_servers: MapServers::default(),
         }
     }
 }
@@ -169,6 +177,10 @@ struct Inner {
     sources: RwLock<BTreeMap<String, Arc<SourceEntry>>>,
     journal: broadcast::Sender<Activity>,
     tools: tools::Registry,
+    sky: sky::Sky,
+    looks: look::Looks,
+    pictures: imagery::Pictures,
+    tiles: tiles::Tiles,
     /// Cancels the model or download a mission is waiting for.
     running: Mutex<BTreeMap<String, atlas_ai::CancellationToken>>,
     /// The latest answers of models, each with who asked.
@@ -202,6 +214,10 @@ impl Atlas {
             sources: RwLock::default(),
             journal: broadcast::channel(1024).0,
             tools: tools::Registry::new(),
+            sky: sky::Sky::new()?,
+            looks: Default::default(),
+            pictures: Default::default(),
+            tiles: tiles::Tiles::new(options.map_servers),
             running: Mutex::default(),
             answers: Mutex::default(),
             lock,

@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+  <identifier>2.49.0.0.276.0.DWD.PVW.1797935160000.909ac129-2d47-4684-ba06-6240f06f8e11.ENG</identifier>
+  <sender>opendata@dwd.de</sender>
+  <sent>2026-12-22T11:26:00+01:00</sent>
+  <status>Actual</status>
+  <msgType>Alert</msgType>
+  <source>PVW</source>
+  <scope>Public</scope>
+  <code>id:2.49.0.0.276.0.DWD.PVW.1797935160000.909ac129-2d47-4684-ba06-6240f06f8e11</code>
+  <info>
+    <language>en</language>
+    <category>Met</category>
+    <event>fog</event>
+    <responseType>Prepare</responseType>
+    <urgency>Immediate</urgency>
+    <severity>Minor</severity>
+    <certainty>Likely</certainty>
+    <eventCode>
+      <valueName>PROFILE_VERSION</valueName>
+      <value>2.1.14</value>
+    </eventCode>
+    <eventCode>
+      <valueName>LICENSE</valueName>
+      <value>© GeoBasis-DE / BKG 2021 (Daten modifiziert)</value>
+    </eventCode>
+    <eventCode>
+      <valueName>II</valueName>
+      <value>59</value>
+    </eventCode>
+    <eventCode>
+      <valueName>GROUP</valueName>
+      <value>FOG</value>
+    </eventCode>
+    <eventCode>
+      <valueName>AREA_COLOR</valueName>
+      <value>255 235 59</value>
+    </eventCode>
+    <effective>2026-12-22T11:26:00+01:00</effective>
+    <onset>2026-12-22T11:30:00+01:00</onset>
+    <expires>2026-12-23T06:00:00+01:00</expires>
+    <senderName>Deutscher Wetterdienst</senderName>
+    <headline>Official WARNING of FOG</headline>
+    <description>There is a risk of fog (level 1 of 1).
+Height range: &gt; 800 m; Visibility: &lt; 150 m</description>
+    <instruction>Hazard(s) to expect: severely reduced visibility possible. 
+Recommendations for what to do: 
+Adapt your driving behaviour to sudden reduced visibility (fog banks).</instruction>
+    <web>https://dwd.de/warnungen</web>
+    <contact>Deutscher Wetterdienst</contact>
+    <parameter>
+      <valueName>visibility</valueName>
+      <value>&lt;150 [m]</value>
+    </parameter>
+    <area>
+      <areaDesc>polygonal event area</areaDesc>
+      <polygon>50.836057,10.495268 50.809288,10.618027 50.857678,10.725223 50.813973,10.821407 50.704397,10.745034 50.61795,10.834047 50.565386,10.851952 50.638142,11.065171 50.553231,11.107722 50.56253,11.19278 50.50032,11.272275 50.382386,11.219196 50.349507,11.11635 50.411878,11.024961 50.390617,10.958875 50.420657,10.842527 50.504586,10.841486 50.511142,10.684661 50.571825,10.653789 50.621483,10.547436 50.700138,10.523603 50.76921,10.444112 50.836057,10.495268</polygon>
+      <altitude>2624.67192</altitude>
+      <ceiling>9842.5197</ceiling>
+    </area>
+    <area>
+      <areaDesc>Gemeinde Luisenthal</areaDesc>
+      <geocode>
+        <valueName>WARNCELLID</valueName>
+        <value>816067044</value>
+      </geocode>
+      <altitude>2624.67192</altitude>
+      <ceiling>9842.5197</ceiling>
+    </area>
+    <area>
+      <areaDesc>Gemeinde Masserberg</areaDesc>
+      <geocode>
+        <valueName>WARNCELLID</valueName>
+        <value>816069061</value>
+      </geocode>
+      <altitude>2624.67192</altitude>
+      <ceiling>9842.5197</ceiling>
+    </area>
+    <area>
+      <areaDesc>Gemeinde Goldisthal</areaDesc>
+      <geocode>
+        <valueName>WARNCELLID</valueName>
+        <value>816072006</value>
+      </geocode>
+      <altitude>2624.67192</altitude>
+      <ceiling>9842.5197</ceiling>
+    </area>
+    <area>
+      <areaDesc>Gemeinde Floh-Seligenthal</areaDesc>
+      <geocode>
+        <valueName>WARNCELLID</valueName>
+        <value>816066023</value>
+      </geocode>
+      <altitude>2624.67192</altitude>
+      <ceiling>9842.5197</ceiling>
+    </area>
+  </info>
+</alert>

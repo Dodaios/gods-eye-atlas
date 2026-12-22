@@ -7,6 +7,7 @@ const NO_LONGER_LIVE = 45_000;
 export const reader: Reader = {
   hasHistory: true,
   hasParts: true,
+  tiles: new URL("/api/v1/tiles/", location.href).href,
   meta: () => ok(client.GET("/api/v1/meta")),
   sources: () => ok(client.GET("/api/v1/sources")),
   // The client library forgets that the pairs of a style have exactly two parts.
@@ -14,10 +15,13 @@ export const reader: Reader = {
   layer: (id, query) => ok(client.GET("/api/v1/layers/{id}", { params: { path: { id }, query } })),
   record: (id) => ok(client.GET("/api/v1/records/{id}", { params: { path: { id } } })),
   revisions: (id) => ok(client.GET("/api/v1/records/{id}/revisions", { params: { path: { id } } })),
-  preview: (r) =>
-    r.kind === "satellite_scene" && r.attributes?.thumbnail_url
-      ? `/api/v1/records/${encodeURIComponent(r.id)}/preview`
-      : undefined,
+  preview: (r, view = 0) => {
+    const address = `/api/v1/records/${encodeURIComponent(r.id)}/preview`;
+    if (r.kind === "camera") return `${address}?view=${view}`;
+    return r.kind === "satellite_scene" && r.attributes?.thumbnail_url ? address : undefined;
+  },
+  look: (id, [west, south, east, north]) =>
+    ok(client.POST("/api/v1/layers/{id}/look", { params: { path: { id } }, body: { bbox: { west, south, east, north } } })),
   grids: () => ok(client.GET("/api/v1/grids")),
   grid: (id, at) => ok(client.GET("/api/v1/grids/{id}", { params: { path: { id }, query: { at } } })),
   weather: (lat, lon, at) => ok(client.GET("/api/v1/weather", { params: { query: { lat, lon, at } } })),
