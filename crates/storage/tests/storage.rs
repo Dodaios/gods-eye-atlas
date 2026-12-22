@@ -1,0 +1,331 @@
+use atlas_domain::*;
+use atlas_storage::*;
+use serde_json::json;
+use tempfile::TempDir;
+
+fn open() -> (TempDir, Db) {
+    let dir = TempDir::new().unwrap();
+    let db = Db::open(&dir.path().join("atlas.db")).unwrap();
+    (dir, db)
+}
+
+fn t(hour: i64) -> Timestamp {
+    "2026-12-01T00:00:00Z".parse::<Timestamp>().unwrap() + Duration::hours(hour)
+}
+
+fn quake(key: &str, lon: f64, lat: f64, mag: f64, at: Timestamp) -> Record {
+    Record {
+        geometry: Some(Geometry::Point([lon, lat])),
+        value: Some(mag),
+        published_at: Some(at),
+        ..Record::new("usgs", key, kinds::EARTHQUAKE, format!("M {mag} near Köln"), at, at)
+    }
+}
+
+fn ids(p: &Page) -> Vec<&str> {
+    p.items.iter().map(|h| h.record.source_key.as_str()).collect()
+}
+
+#[test]
+fn a_correction_creates_a_revision_and_the_past_stays_readable() {
+    let (_d, db) = open();
+    let first = quake("a", 10.0, 10.0, 5.0, t(0));
+    let corrected = Record { value: Some(5.4), published_at: Some(t(2)), retrieved_at: t(3), ..first.clone() };
+    assert_eq!(db.ingest_records(std::slice::from_ref(&first), t(1)).unwrap().changes[0].kind, ChangeKind::New);
+    assert_eq!(db.ingest_records(std::slice::from_ref(&first), t(2)).unwrap().unchanged, 1);
+    let r = db.ingest_records(&[corrected], t(3)).unwrap();
+    assert_eq!((r.changes[0].kind, r.changes[0].revision), (ChangeKind::Revised, 2));
+    assert!(r.changes[0].changed.contains(&"value".to_owned()));
+
+    let value_at = |h| {
+        db.query_records(&RecordQuery { as_of: Some(t(h)), ..Default::default() }).unwrap().items.first().map(|i| i.record.value.unwrap())
+    };
+    assert_eq!(value_at(0), None, "not known yet");
+    assert_eq!(value_at(1), Some(5.0));
+    assert_eq!(value_at(2), Some(5.0));
+    assert_eq!(value_at(3), Some(5.4));
+    let revs = db.revisions("usgs:a").unwrap();
+    assert_eq!((revs[0].known_from, revs[0].known_to), (t(1), Some(t(3))));
+    assert_eq!((revs[1].known_from, revs[1].known_to), (t(3), None));
+    assert_eq!(db.knowledge_since().unwrap(), Some(t(1)));
+}
+
+#[test]
+fn a_late_older_statement_never_replaces_a_newer_one() {
+    let (_d, db) = open();
+    let newer = Record { published_at: Some(t(5)), ..quake("a", 0.0, 0.0, 6.0, t(0)) };
+    let older = Record { published_at: Some(t(1)), value: Some(4.0), ..newer.clone() };
+    db.ingest_records(&[newer], t(6)).unwrap();
+    assert_eq!(db.ingest_records(&[older], t(7)).unwrap().out_of_order, 1);
+    assert_eq!(db.record("usgs:a").unwrap().record.value, Some(6.0));
+}
+
+#[test]
+fn withdrawn_records_leave_the_map_but_not_the_history() {
+    let (_d, db) = open();
+    let r = quake("a", 0.0, 0.0, 6.0, t(0));
+    db.ingest_records(std::slice::from_ref(&r), t(1)).unwrap();
+    let rep = db.ingest_records(&[Record { status: RecordStatus::Withdrawn, published_at: Some(t(2)), ..r }], t(2)).unwrap();
+    assert_eq!(rep.changes[0].kind, ChangeKind::Withdrawn);
+    assert!(db.query_records(&RecordQuery::default()).unwrap().items.is_empty());
+    assert_eq!(db.query_records(&RecordQuery { as_of: Some(t(1)), ..Default::default() }).unwrap().items.len(), 1);
+    assert_eq!(db.query_records(&RecordQuery { include_withdrawn: true, ..Default::default() }).unwrap().items.len(), 1);
+}
+
+#[test]
+fn spatial_search_crosses_the_antimeridian() {
+    let (_d, db) = open();
+    db.ingest_records(
+        &[quake("fiji", 178.0, -18.0, 5.0, t(1)), quake("samoa", -172.0, -14.0, 5.0, t(2)), quake("peru", -75.0, -12.0, 5.0, t(3))],
+        t(4),
+    )
+    .unwrap();
+    let q = RecordQuery { bbox: Some(BBox::parse("170,-30,-165,0").unwrap()), ..Default::default() };
+    assert_eq!(ids(&db.query_records(&q).unwrap()), ["samoa", "fiji"]);
+}
+
+#[test]
+fn filters_combine_and_an_empty_permission_list_matches_nothing() {
+    let (_d, db) = open();
+    let uv = Record {
+        valid_from: Some(t(0)),
+        valid_to: Some(t(24)),
+        value: Some(0.0),
+        ..Record::new("dwd", "x", kinds::UV_INDEX, "UV", t(0), t(0))
+    };
+    db.ingest_records(&[quake("a", 0.0, 0.0, 4.0, t(1)), quake("b", 0.0, 0.0, 6.0, t(2)), uv], t(3)).unwrap();
+    let count = |q: RecordQuery| db.count_records(&q).unwrap();
+    assert_eq!(count(RecordQuery { min_value: Some(5.0), ..Default::default() }), 1);
+    assert_eq!(count(RecordQuery { kinds: vec![kinds::UV_INDEX.into()], valid_at: Some(t(12)), ..Default::default() }), 1);
+    assert_eq!(count(RecordQuery { kinds: vec![kinds::UV_INDEX.into()], valid_at: Some(t(24)), ..Default::default() }), 0);
+    assert_eq!(count(RecordQuery { valid_at: Some(t(30)), ..Default::default() }), 2, "records without validity always match");
+    assert_eq!(count(RecordQuery { source_ids: Some(vec![]), ..Default::default() }), 0);
+    assert_eq!(count(RecordQuery { from: Some(t(2)), to: Some(t(2)), ..Default::default() }), 1);
+}
+
+#[test]
+fn text_search_ignores_accents_and_cannot_be_broken_by_syntax() {
+    let (_d, db) = open();
+    db.ingest_records(&[quake("a", 0.0, 0.0, 4.0, t(1))], t(1)).unwrap();
+    let hits = |s: &str| db.count_records(&RecordQuery { text: Some(s.into()), ..Default::default() }).unwrap();
+    assert_eq!(hits("koln"), 1);
+    assert_eq!(hits("KÖL"), 1);
+    assert_eq!(hits("nowhere"), 0);
+    for odd in ["\"", "a OR *", "NEAR(", "title:", "'; DROP TABLE records;--", "", "()"] {
+        db.count_records(&RecordQuery { text: Some(odd.into()), ..Default::default() }).unwrap();
+    }
+}
+
+#[test]
+fn pages_are_complete_and_free_of_duplicates_even_with_equal_times() {
+    let (_d, db) = open();
+    let all: Vec<_> = (0..25).map(|i| quake(&i.to_string(), 0.0, 0.0, 4.0, t(i / 10))).collect();
+    db.ingest_records(&all, t(5)).unwrap();
+    let (mut seen, mut cursor) = (std::collections::BTreeSet::new(), None);
+    loop {
+        let p = db.query_records(&RecordQuery { limit: Some(7), cursor, ..Default::default() }).unwrap();
+        assert!(p.items.iter().all(|h| seen.insert(h.record.id.clone())));
+        cursor = p.next;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(seen.len(), 25);
+}
+
+#[test]
+fn bins_add_up_and_carry_the_maximum() {
+    let (_d, db) = open();
+    db.ingest_records(&[quake("a", 1.0, 1.0, 4.0, t(1)), quake("b", 2.0, 2.0, 6.0, t(1)), quake("c", -100.0, 1.0, 5.0, t(1))], t(1))
+        .unwrap();
+    let mut bins = db.bin_records(&RecordQuery::default(), 10.0).unwrap();
+    bins.sort_by_key(|b| b.count);
+    assert_eq!(bins.iter().map(|b| b.count).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(bins[1].max_value, Some(6.0));
+}
+
+#[test]
+fn series_keep_replaced_values_and_separate_forecast_issues() {
+    let (_d, db) = open();
+    let series = |id: &str, kind| Series {
+        id: id.into(),
+        source_id: "p".into(),
+        kind,
+        place: "Kaub".into(),
+        metric: "water_level".into(),
+        unit: "cm".into(),
+        lon: None,
+        lat: None,
+        record_id: None,
+    };
+    let obs = |v| SeriesBatch { series: series("o", SeriesKind::Observation), points: vec![Point::observed(t(0), v)] };
+    assert_eq!(db.ingest_series(&[obs(100.0)], t(1)).unwrap(), 1);
+    assert_eq!(db.ingest_series(&[obs(100.0)], t(2)).unwrap(), 0);
+    assert_eq!(db.ingest_series(&[obs(103.0)], t(3)).unwrap(), 1);
+    let v = |as_of| db.points("o", &PointQuery { as_of, ..Default::default() }).unwrap().first().map(|p| p.value);
+    assert_eq!((v(Some(t(0))), v(Some(t(2))), v(None)), (None, Some(100.0), Some(103.0)));
+
+    let fc = |issued, value| SeriesBatch {
+        series: series("f", SeriesKind::OfficialForecast),
+        points: vec![Point { at: t(48), issued: Some(issued), value, p10: Some(value - 5.0), p90: Some(value + 5.0) }],
+    };
+    db.ingest_series(&[fc(t(0), 90.0)], t(1)).unwrap();
+    db.ingest_series(&[fc(t(24), 95.0)], t(25)).unwrap();
+    assert_eq!(db.points("f", &PointQuery::default()).unwrap().len(), 2);
+    let latest = |as_of| db.points("f", &PointQuery { latest_issue: true, as_of, ..Default::default() }).unwrap()[0];
+    assert_eq!(latest(None).value, 95.0);
+    // Yesterday's forecast for tomorrow belongs to yesterday's knowledge.
+    assert_eq!(latest(Some(t(2))).value, 90.0);
+}
+
+#[test]
+fn grids_round_trip_and_the_nearest_time_is_found() {
+    let (_d, db) = open();
+    let g = |h| Grid {
+        source_id: "gfs".into(),
+        metric: "t".into(),
+        label: "T".into(),
+        unit: "°C".into(),
+        issued: t(0),
+        valid_at: t(h),
+        width: 2,
+        height: 2,
+        bbox: BBox::WORLD,
+        values: vec![h as f32, f32::NAN, 1.5, -2.0],
+    };
+    db.replace_grids("gfs", &[g(0), g(6)]).unwrap();
+    let got = db.grid("t", t(5)).unwrap();
+    assert_eq!((got.values[0], got.values[3]), (6.0, -2.0));
+    assert!(got.values[1].is_nan());
+    db.replace_grids("gfs", &[g(12)]).unwrap();
+    assert_eq!(db.list_grids().unwrap().len(), 1);
+}
+
+#[test]
+fn deleting_a_source_removes_every_trace_of_it() {
+    let (_d, db) = open();
+    db.ingest_records(&[quake("a", 0.0, 0.0, 4.0, t(1)), Record::new("other", "b", "custom", "keep", t(1), t(1))], t(1)).unwrap();
+    db.ingest_records(&[quake("a", 0.0, 0.0, 4.5, t(1))], t(2)).unwrap();
+    assert_eq!(db.delete_source_data("usgs").unwrap(), 1);
+    assert!(matches!(db.record("usgs:a"), Err(StorageError::NotFound(_))));
+    assert_eq!(db.count_records(&RecordQuery { text: Some("koln".into()), ..Default::default() }).unwrap(), 0);
+    assert_eq!(db.count_records(&RecordQuery::default()).unwrap(), 1);
+}
+
+fn mission(id: &str) -> Mission {
+    serde_json::from_value(json!({"id":id,"title":"m","objective":"","starts_at":t(0),"ends_at":t(72),"interval_secs":900,"source_ids":[],"allow_research":false,
+        "budget":{},"state":"RUNNING","board_id":"b","cycle":0,"created_at":t(0),"updated_at":t(0)})).unwrap()
+}
+
+#[test]
+fn a_cancelled_mission_cannot_be_revived() {
+    let (_d, db) = open();
+    db.create_mission(&mission("m1")).unwrap();
+    db.update_mission("m1", |m| m.state = MissionState::Cancelled).unwrap();
+    let late = db.update_mission("m1", |m| m.state = MissionState::Running);
+    assert!(matches!(late, Err(StorageError::Conflict(_))));
+    assert_eq!(db.mission("m1").unwrap().state, MissionState::Cancelled);
+}
+
+#[test]
+fn removing_a_card_removes_its_threads_and_dangling_threads_are_refused() {
+    let (_d, db) = open();
+    db.put_board(&Board { id: "b".into(), title: "B".into(), description: String::new(), created_at: t(0), updated_at: t(0) }).unwrap();
+    let node = |id: &str| BoardNode {
+        id: id.into(),
+        board_id: "b".into(),
+        node_type: NodeType::Note,
+        class: EvidenceClass::Annotation,
+        title: id.into(),
+        body: String::new(),
+        x: 0.0,
+        y: 0.0,
+        width: None,
+        height: None,
+        parent_id: None,
+        record_id: None,
+        record_revision: None,
+        record: None,
+        source_id: None,
+        data: json!(null),
+        created_by: "operator".into(),
+        created_at: t(0),
+        updated_at: t(0),
+    };
+    let edge = |id: &str, to: &str| BoardEdge {
+        id: id.into(),
+        board_id: "b".into(),
+        from: "n1".into(),
+        to: to.into(),
+        relation: Relation::Supports,
+        status: EvidenceStatus::Unconfirmed,
+        justification: "because".into(),
+        source: None,
+        record_revision: None,
+        uncertainty: None,
+        created_by: "operator".into(),
+        created_at: t(0),
+    };
+    db.put_board_items(&[node("n1"), node("n2")], &[edge("e", "n2")], t(1)).unwrap();
+    assert!(matches!(db.put_board_items(&[], &[edge("x", "ghost")], t(1)), Err(StorageError::NotFound(_))));
+    db.delete_node("b", "n2").unwrap();
+    let c = db.board("b").unwrap();
+    assert_eq!((c.nodes.len(), c.edges.len()), (1, 0));
+    assert_eq!(c.board.updated_at, t(1));
+}
+
+#[test]
+fn backup_and_restore_keep_the_data_and_the_replaced_file() {
+    let (d, db) = open();
+    db.ingest_records(&[quake("a", 0.0, 0.0, 4.0, t(1))], t(1)).unwrap();
+    let copy = d.path().join("backup.db");
+    db.backup_to(&copy).unwrap();
+    assert!(matches!(db.backup_to(&copy), Err(StorageError::Conflict(_))), "an existing file is never overwritten");
+    db.ingest_records(&[quake("later", 0.0, 0.0, 4.0, t(2))], t(2)).unwrap();
+    let path = db.path().to_owned();
+    drop(db);
+    restore(&copy, &path).unwrap();
+    let db = Db::open(&path).unwrap();
+    assert_eq!(ids(&db.query_records(&RecordQuery::default()).unwrap()), ["a"]);
+    let kept = Db::open(&d.path().join("atlas.db.before-restore")).unwrap();
+    assert_eq!(kept.count_records(&RecordQuery::default()).unwrap(), 2);
+
+    let junk = d.path().join("junk.db");
+    std::fs::write(&junk, b"not a database at all, just text that is long enough").unwrap();
+    assert!(restore(&junk, &path).is_err());
+    assert_eq!(db.count_records(&RecordQuery::default()).unwrap(), 1, "a damaged backup changes nothing");
+}
+
+#[test]
+fn activity_is_ordered_filtered_and_paged() {
+    let (_d, db) = open();
+    let mut a: Vec<_> = (0..5)
+        .map(|i| Activity::new(if i % 2 == 0 { Stream::System } else { Stream::Event }, "x", "refresh", format!("{i}"), t(i)))
+        .collect();
+    db.add_activity(&mut a).unwrap();
+    assert!(a.windows(2).all(|w| w[0].id < w[1].id));
+    let sys = db.activity(Some(Stream::System), None, None, None, 2).unwrap();
+    assert_eq!(sys.iter().map(|a| a.message.as_str()).collect::<Vec<_>>(), ["4", "2"]);
+    assert_eq!(db.activity(Some(Stream::System), None, None, Some(sys[1].id), 9).unwrap().len(), 1);
+    assert_eq!(db.activity(None, None, Some(t(1)), None, 9).unwrap().len(), 2, "replay up to a moment");
+}
+
+#[test]
+fn readers_work_while_a_large_import_is_running() {
+    let (_d, db) = open();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let all: Vec<_> =
+                (0..4000).map(|i| quake(&i.to_string(), f64::from(i % 360) - 180.0, f64::from(i % 180) - 90.0, 4.0, t(1))).collect();
+            db.ingest_records(&all, t(1)).unwrap();
+        });
+        for _ in 0..8 {
+            s.spawn(|| {
+                for _ in 0..50 {
+                    let n = db.count_records(&RecordQuery::default()).unwrap();
+                    assert!(n == 0 || n == 4000, "a half-finished import is never visible: {n}");
+                }
+            });
+        }
+    });
+}

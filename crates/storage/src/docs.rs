@@ -1,0 +1,365 @@
+//! Smaller tables that hold one JSON document per row next to the columns that are searched.
+
+use crate::{Db, Result, StorageError, ms, ts};
+use atlas_domain::*;
+use rusqlite::{OptionalExtension, ToSql, params};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct HealthRow {
+    pub source_id: String,
+    pub enabled: bool,
+    pub last_attempt: Option<Timestamp>,
+    pub last_success: Option<Timestamp>,
+    pub data_timestamp: Option<Timestamp>,
+    pub consecutive_failures: u32,
+    pub last_error: Option<String>,
+    pub suspended_until: Option<Timestamp>,
+}
+
+fn tag<T: Serialize>(v: &T) -> Result<String> {
+    Ok(serde_json::to_value(v)?.as_str().unwrap_or_default().to_owned())
+}
+
+impl Db {
+    fn docs<T: DeserializeOwned>(&self, sql: &str, args: &[&dyn ToSql]) -> Result<Vec<T>> {
+        let conn = self.read();
+        let mut st = conn.prepare_cached(sql)?;
+        let rows = st.query_map(args, |r| r.get::<_, String>(0))?;
+        rows.map(|p| Ok(serde_json::from_str(&p?)?)).collect()
+    }
+
+    fn doc<T: DeserializeOwned>(&self, what: &str, sql: &str, args: &[&dyn ToSql]) -> Result<T> {
+        self.docs(sql, args)?.pop().ok_or_else(|| StorageError::NotFound(what.to_owned()))
+    }
+
+    fn exec(&self, what: &str, sql: &str, args: &[&dyn ToSql]) -> Result<()> {
+        match self.write().execute(sql, args)? {
+            0 => Err(StorageError::NotFound(what.to_owned())),
+            _ => Ok(()),
+        }
+    }
+
+    // --- settings
+
+    pub fn setting<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
+        Ok(self.docs("SELECT value FROM settings WHERE key = ?", &[&key])?.pop())
+    }
+
+    pub fn set_setting<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {
+        self.write().execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", params![key, serde_json::to_string(value)?])?;
+        Ok(())
+    }
+
+    // --- source health
+
+    pub fn health(&self, source_id: &str) -> Result<Option<HealthRow>> {
+        let row = self
+            .read()
+            .prepare_cached("SELECT enabled, last_attempt, last_success, data_timestamp, consecutive_failures, last_error, suspended_until FROM source_health WHERE source_id = ?")?
+            .query_row([source_id], |r| {
+                let time = |i| Ok::<_, rusqlite::Error>(r.get::<_, Option<i64>>(i)?.map(ts));
+                Ok(HealthRow {
+                    source_id: source_id.to_owned(),
+                    enabled: r.get(0)?,
+                    last_attempt: time(1)?,
+                    last_success: time(2)?,
+                    data_timestamp: time(3)?,
+                    consecutive_failures: r.get(4)?,
+                    last_error: r.get(5)?,
+                    suspended_until: time(6)?,
+                })
+            })
+            .optional()?;
+        Ok(row)
+    }
+
+    pub fn set_health(&self, h: &HealthRow) -> Result<()> {
+        self.write().execute(
+            "INSERT OR REPLACE INTO source_health (source_id, enabled, last_attempt, last_success, data_timestamp, consecutive_failures, last_error, suspended_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            params![h.source_id, h.enabled, h.last_attempt.map(ms), h.last_success.map(ms), h.data_timestamp.map(ms), h.consecutive_failures, h.last_error, h.suspended_until.map(ms)],
+        )?;
+        Ok(())
+    }
+
+    // --- activity journal
+
+    pub fn add_activity(&self, entries: &mut [Activity]) -> Result<()> {
+        let mut conn = self.write();
+        let tx = conn.transaction()?;
+        for a in entries {
+            // The id is assigned by the table and also belongs into the document.
+            a.id = tx.query_row("SELECT coalesce(max(seq), 0) + 1 FROM sqlite_sequence WHERE name = 'activity'", [], |r| r.get(0))?;
+            tx.prepare_cached("INSERT INTO activity (id, at, stream, source_id, project_id, payload) VALUES (?, ?, ?, ?, ?, ?)")?
+                .execute(params![a.id, ms(a.at), tag(&a.stream)?, a.source_id, a.project_id, serde_json::to_string(a)?])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Newest first; `before` is the id to continue from.
+    pub fn activity(
+        &self,
+        stream: Option<Stream>,
+        project_id: Option<&str>,
+        until: Option<Timestamp>,
+        before: Option<i64>,
+        limit: usize,
+    ) -> Result<Vec<Activity>> {
+        let stream = stream.map(|s| tag(&s)).transpose()?;
+        self.docs(
+            "SELECT payload FROM activity WHERE (?1 IS NULL OR stream = ?1) AND (?2 IS NULL OR project_id = ?2) AND at <= ?3 AND id < ?4 ORDER BY id DESC LIMIT ?5",
+            &[&stream, &project_id, &until.map_or(i64::MAX, ms), &before.unwrap_or(i64::MAX), &(limit.min(1000) as i64)],
+        )
+    }
+
+    pub fn trim_activity(&self, before: Timestamp) -> Result<usize> {
+        Ok(self.write().execute("DELETE FROM activity WHERE at < ?", [ms(before)])?)
+    }
+
+    // --- boards
+
+    pub fn boards(&self) -> Result<Vec<Board>> {
+        self.docs("SELECT payload FROM boards ORDER BY updated_at DESC", &[])
+    }
+
+    pub fn put_board(&self, b: &Board) -> Result<()> {
+        self.write().execute(
+            "INSERT INTO boards (id, updated_at, payload) VALUES (?1, ?2, ?3) ON CONFLICT (id) DO UPDATE SET updated_at = ?2, payload = ?3",
+            params![b.id, ms(b.updated_at), serde_json::to_string(b)?],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_board(&self, id: &str) -> Result<()> {
+        self.exec("board", "DELETE FROM boards WHERE id = ?", &[&id])
+    }
+
+    pub fn board(&self, id: &str) -> Result<BoardContent> {
+        Ok(BoardContent {
+            board: self.doc("board", "SELECT payload FROM boards WHERE id = ?", &[&id])?,
+            nodes: self.docs("SELECT payload FROM board_nodes WHERE board_id = ? ORDER BY rowid", &[&id])?,
+            edges: self.docs("SELECT payload FROM board_edges WHERE board_id = ? ORDER BY rowid", &[&id])?,
+        })
+    }
+
+    /// Writes nodes and edges together, so a calculation and its input links appear at once.
+    pub fn put_board_items(&self, nodes: &[BoardNode], edges: &[BoardEdge], now: Timestamp) -> Result<()> {
+        let mut conn = self.write();
+        let tx = conn.transaction()?;
+        for n in nodes {
+            tx.prepare_cached("INSERT INTO board_nodes (id, board_id, source_id, payload) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (id) DO UPDATE SET source_id = ?3, payload = ?4")?
+                .execute(params![n.id, n.board_id, n.source_id, serde_json::to_string(n)?])
+                .map_err(|e| missing(e, "board"))?;
+        }
+        for e in edges {
+            tx.prepare_cached("INSERT INTO board_edges (id, board_id, from_node, to_node, payload) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (id) DO UPDATE SET from_node = ?3, to_node = ?4, payload = ?5")?
+                .execute(params![e.id, e.board_id, e.from, e.to, serde_json::to_string(e)?])
+                .map_err(|e| missing(e, "a linked card"))?;
+        }
+        for id in nodes.iter().map(|n| &n.board_id).chain(edges.iter().map(|e| &e.board_id)).collect::<std::collections::BTreeSet<_>>() {
+            let payload: String = tx.query_row("SELECT payload FROM boards WHERE id = ?", [id], |r| r.get(0))?;
+            let b = Board { updated_at: now, ..serde_json::from_str(&payload)? };
+            tx.execute("UPDATE boards SET updated_at = ?, payload = ? WHERE id = ?", params![ms(now), serde_json::to_string(&b)?, id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn delete_node(&self, board_id: &str, id: &str) -> Result<()> {
+        self.exec("card", "DELETE FROM board_nodes WHERE board_id = ? AND id = ?", &[&board_id, &id])
+    }
+
+    pub fn delete_edge(&self, board_id: &str, id: &str) -> Result<()> {
+        self.exec("connection", "DELETE FROM board_edges WHERE board_id = ? AND id = ?", &[&board_id, &id])
+    }
+
+    // --- missions
+
+    pub fn missions(&self) -> Result<Vec<Mission>> {
+        self.docs("SELECT payload FROM missions ORDER BY rowid DESC", &[])
+    }
+
+    pub fn mission(&self, id: &str) -> Result<Mission> {
+        self.doc("mission", "SELECT payload FROM missions WHERE id = ?", &[&id])
+    }
+
+    pub fn create_mission(&self, m: &Mission) -> Result<()> {
+        self.write().execute(
+            "INSERT INTO missions (id, state, next_run_at, payload) VALUES (?, ?, ?, ?)",
+            params![m.id, tag(&m.state)?, m.next_run_at.map(ms), serde_json::to_string(m)?],
+        )?;
+        Ok(())
+    }
+
+    /// Changes a mission under the write lock. A mission in a final state is never changed again,
+    /// so a cancelled mission cannot come back through a late update from a running step.
+    pub fn update_mission(&self, id: &str, change: impl FnOnce(&mut Mission)) -> Result<Mission> {
+        let mut conn = self.write();
+        let tx = conn.transaction()?;
+        let payload: Option<String> = tx.query_row("SELECT payload FROM missions WHERE id = ?", [id], |r| r.get(0)).optional()?;
+        let mut m: Mission = serde_json::from_str(&payload.ok_or_else(|| StorageError::NotFound("mission".into()))?)?;
+        if m.state.is_final() {
+            return Err(StorageError::Conflict(format!("the mission is already {}", tag(&m.state)?.to_lowercase())));
+        }
+        change(&mut m);
+        tx.execute(
+            "UPDATE missions SET state = ?, next_run_at = ?, payload = ? WHERE id = ?",
+            params![tag(&m.state)?, m.next_run_at.map(ms), serde_json::to_string(&m)?, id],
+        )?;
+        tx.commit()?;
+        Ok(m)
+    }
+
+    pub fn steps(&self, mission_id: &str) -> Result<Vec<MissionStep>> {
+        self.docs("SELECT payload FROM mission_steps WHERE mission_id = ? ORDER BY rowid", &[&mission_id])
+    }
+
+    pub fn step(&self, mission_id: &str, cycle: u32, key: &str) -> Result<Option<MissionStep>> {
+        Ok(self
+            .docs("SELECT payload FROM mission_steps WHERE mission_id = ? AND cycle = ? AND key = ?", &[&mission_id, &cycle, &key])?
+            .pop())
+    }
+
+    pub fn put_step(&self, s: &MissionStep) -> Result<()> {
+        self.write().execute(
+            "INSERT INTO mission_steps (mission_id, cycle, key, status, payload) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (mission_id, cycle, key) DO UPDATE SET status = ?4, payload = ?5",
+            params![s.mission_id, s.cycle, s.key, tag(&s.status)?, serde_json::to_string(s)?],
+        )?;
+        Ok(())
+    }
+
+    pub fn add_finding(&self, f: &Finding) -> Result<()> {
+        self.write().execute(
+            "INSERT OR REPLACE INTO findings (id, mission_id, at, payload) VALUES (?, ?, ?, ?)",
+            params![f.id, f.mission_id, ms(f.at), serde_json::to_string(f)?],
+        )?;
+        Ok(())
+    }
+
+    pub fn findings(&self, mission_id: &str) -> Result<Vec<Finding>> {
+        self.docs("SELECT payload FROM findings WHERE mission_id = ? ORDER BY at, rowid", &[&mission_id])
+    }
+
+    // --- API keys, users, sessions
+
+    pub fn api_keys(&self) -> Result<Vec<ApiKey>> {
+        self.docs("SELECT payload FROM api_keys ORDER BY rowid DESC", &[])
+    }
+
+    pub fn api_key(&self, id: &str) -> Result<ApiKey> {
+        self.doc("API key", "SELECT payload FROM api_keys WHERE id = ?", &[&id])
+    }
+
+    pub fn api_key_by_hash(&self, secret_hash: &str) -> Result<Option<ApiKey>> {
+        Ok(self.docs("SELECT payload FROM api_keys WHERE secret_hash = ?", &[&secret_hash])?.pop())
+    }
+
+    pub fn create_api_key(&self, k: &ApiKey, secret_hash: &str) -> Result<()> {
+        self.write().execute(
+            "INSERT INTO api_keys (id, secret_hash, payload) VALUES (?, ?, ?)",
+            params![k.id, secret_hash, serde_json::to_string(k)?],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_api_key(&self, k: &ApiKey) -> Result<()> {
+        self.exec("API key", "UPDATE api_keys SET payload = ? WHERE id = ?", &[&serde_json::to_string(k)?, &k.id])
+    }
+
+    pub fn log_api_access(&self, a: &ApiAccess) -> Result<()> {
+        let conn = self.write();
+        conn.execute(
+            "INSERT INTO api_access (at, key_id, payload) VALUES (?, ?, ?)",
+            params![ms(a.at), a.key_id, serde_json::to_string(a)?],
+        )?;
+        // Bounded: the newest 10 000 entries over all keys.
+        conn.execute("DELETE FROM api_access WHERE id <= (SELECT max(id) - 10000 FROM api_access)", [])?;
+        Ok(())
+    }
+
+    pub fn api_access(&self, key_id: &str, limit: usize) -> Result<Vec<ApiAccess>> {
+        self.docs("SELECT payload FROM api_access WHERE key_id = ? ORDER BY id DESC LIMIT ?", &[&key_id, &(limit.min(1000) as i64)])
+    }
+
+    pub fn users(&self) -> Result<Vec<User>> {
+        self.docs("SELECT payload FROM users ORDER BY name", &[])
+    }
+
+    pub fn user_with_hash(&self, name: &str) -> Result<Option<(User, String)>> {
+        let row: Option<(String, String)> = self
+            .read()
+            .query_row("SELECT payload, password_hash FROM users WHERE name = ?", [name], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        row.map(|(p, h)| Ok((serde_json::from_str(&p)?, h))).transpose()
+    }
+
+    pub fn put_user(&self, u: &User, password_hash: &str) -> Result<()> {
+        let conn = self.write();
+        conn.execute(
+            "INSERT INTO users (id, name, password_hash, payload) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (id) DO UPDATE SET name = ?2, password_hash = ?3, payload = ?4",
+            params![u.id, u.name, password_hash, serde_json::to_string(u)?],
+        )
+        .map_err(|e| if is_constraint(&e) { StorageError::Conflict(format!("a user named {} exists", u.name)) } else { e.into() })?;
+        // A changed password or role ends existing sessions.
+        conn.execute("DELETE FROM sessions WHERE user_id = ?", [&u.id])?;
+        Ok(())
+    }
+
+    pub fn delete_user(&self, id: &str) -> Result<()> {
+        self.exec("user", "DELETE FROM users WHERE id = ?", &[&id])
+    }
+
+    pub fn create_session(&self, token_hash: &str, user_id: &str, expires_at: Timestamp, now: Timestamp) -> Result<()> {
+        let conn = self.write();
+        conn.execute("DELETE FROM sessions WHERE expires_at < ?", [ms(now)])?;
+        conn.execute(
+            "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+            params![token_hash, user_id, ms(expires_at)],
+        )?;
+        Ok(())
+    }
+
+    pub fn session_user(&self, token_hash: &str, now: Timestamp) -> Result<Option<User>> {
+        Ok(self
+            .docs(
+                "SELECT u.payload FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?",
+                &[&token_hash, &ms(now)],
+            )?
+            .pop())
+    }
+
+    pub fn delete_session(&self, token_hash: &str) -> Result<()> {
+        self.write().execute("DELETE FROM sessions WHERE token_hash = ?", [token_hash])?;
+        Ok(())
+    }
+
+    // --- integrations
+
+    pub fn integrations(&self) -> Result<Vec<Integration>> {
+        self.docs("SELECT payload FROM integrations ORDER BY id", &[])
+    }
+
+    pub fn integration(&self, id: &str) -> Result<Integration> {
+        self.doc("integration", "SELECT payload FROM integrations WHERE id = ?", &[&id])
+    }
+
+    pub fn put_integration(&self, i: &Integration) -> Result<()> {
+        self.write()
+            .execute("INSERT OR REPLACE INTO integrations (id, payload) VALUES (?, ?)", params![i.id, serde_json::to_string(i)?])?;
+        Ok(())
+    }
+
+    pub fn delete_integration(&self, id: &str) -> Result<()> {
+        self.exec("integration", "DELETE FROM integrations WHERE id = ?", &[&id])
+    }
+}
+
+fn is_constraint(e: &rusqlite::Error) -> bool {
+    matches!(e, rusqlite::Error::SqliteFailure(f, _) if f.code == rusqlite::ErrorCode::ConstraintViolation)
+}
+
+fn missing(e: rusqlite::Error, what: &str) -> StorageError {
+    if is_constraint(&e) { StorageError::NotFound(what.to_owned()) } else { e.into() }
+}

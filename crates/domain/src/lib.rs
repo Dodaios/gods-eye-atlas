@@ -3,15 +3,23 @@
 //! This crate performs no IO. Connectors produce these types, storage persists them, and every
 //! interface (REST, MCP, desktop, public export) reads them through the same permission rules.
 
+mod access;
+mod activity;
+mod board;
 mod geo;
 mod grid;
+mod mission;
 mod policy;
 mod record;
 mod series;
 mod source;
 
+pub use access::{ApiAccess, ApiKey, Integration, IntegrationState, Role, Scope, User};
+pub use activity::{Activity, Outcome, Stream};
+pub use board::{Board, BoardContent, BoardEdge, BoardNode, EvidenceClass, EvidenceStatus, NodeType, Relation};
 pub use geo::{BBox, GeoError, Geometry, haversine_km, normalize_longitude};
 pub use grid::Grid;
+pub use mission::{BudgetUsed, Finding, Mission, MissionBudget, MissionState, MissionStep, StepStatus};
 pub use policy::{Audience, Classification, DataPolicy, Denied};
 pub use record::{Record, RecordStatus, Revision, kinds};
 pub use series::{Point, Series, SeriesBatch, SeriesKind};
