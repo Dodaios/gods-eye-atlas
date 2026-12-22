@@ -57,7 +57,7 @@ tried, **BLOCKED** something outside prevents it, **FAIL** does not work.
 | USE-01 | Global overview | 553 real earthquakes of 7 days, weather, 74 NASA events, water levels, airport | **PASS** | – |
 | USE-02 | Status of a flight by number and date | Published status, provider and limits | **PASS** | Oslo only |
 | USE-03 | Flood analysis on the Rhine | Measurements, two official forecasts, own calculation, model weather | **PASS** | No official flood warnings are connected |
-| USE-04 | A mission watches for 72 hours | Simulated in full; the real one runs since 22 Dec 2026, 10:56 UTC | **SIMULATED** | The real 72 hours were not over when this was written |
+| USE-04 | A mission watches for 72 hours | 72 hours simulated completely; a real one ran for two hours in nine rounds | **SIMULATED** | Three real days on a computer that stays on |
 | USE-05 | Compare two natural events on a board | M 7.1 near Hokkaido and M 6.4 near Fiji: 79.7 km against 571 km deep | **PASS** | – |
 | USE-06 | Work offline | Map, search, boards, history; qwen3 answered correctly with the network switched off, and the only connection went to Ollama on the same computer | **PASS** | – |
 | USE-07 | Own key for a program | Only its sources, effective revocation | **PASS** | – |
@@ -99,7 +99,7 @@ tried, **BLOCKED** something outside prevents it, **FAIL** does not work.
 | 60 pictures per second | no graphics card | an ordinary computer |
 | Looking things up in Wikipedia | it refused the shared address of the test machine (429) | try it from an ordinary connection |
 | A real data catalogue | none could be reached from the test machine | a CKAN portal of a city |
-| A real mission over 72 hours | started on 22 December at 10:56 UTC and still running when this was written | three days on a computer that stays on. The same time was simulated completely |
+| A real mission over 72 hours | the test machine does not stay on that long. The mission ran for two hours in nine rounds and through six restarts | three days on a computer that stays on. The same time was simulated completely |
 | HTTPS with a real name | only tried on `localhost` | a server with a name |
 | Server image for ARM | never built | `image.yml` |
 

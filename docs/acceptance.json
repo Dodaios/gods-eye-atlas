@@ -408,11 +408,11 @@
   {
    "id": "USE-04",
    "requirement": "A mission watches for 72 hours",
-   "actual": "Simulated in full; the real one runs since 22 Dec 2026, 10:56 UTC",
+   "actual": "72 hours simulated completely; a real one ran for two hours in nine rounds",
    "method": "Test with a fast clock; real mission",
    "status": "SIMULATED",
    "evidence": "crates/core/tests/missions.rs",
-   "remaining_risk": "The real 72 hours were not over when this was written"
+   "remaining_risk": "Three real days on a computer that stays on"
   },
   {
    "id": "USE-05",
