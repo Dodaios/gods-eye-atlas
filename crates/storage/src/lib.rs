@@ -148,6 +148,8 @@ pub struct Restored {
     /// The replaced database belonged to the same installation, so everything that was taken back
     /// since the backup stays taken back: accounts, passwords, approvals and consents.
     pub same_installation: bool,
+    /// What is wrong with the replaced database. Nothing could be compared with it then.
+    pub replaced_was_damaged: Option<String>,
 }
 
 /// Checks a backup and puts it in place of `target`. The application must not be running. A
@@ -176,21 +178,33 @@ pub fn restore(backup: &Path, target: &Path) -> Result<Restored> {
     private_file(&staged)?;
     std::io::copy(&mut std::fs::File::open(backup)?, &mut std::fs::File::create(&staged)?)?;
     let now = Timestamp::from(std::time::SystemTime::now());
+    let damage = if target.exists() { readable(target).err().map(|e| e.to_string()) } else { None };
+    let compared = (target.exists() && damage.is_none()).then_some(target);
+    let mut restored = settle(&staged, compared, now)?;
+    let aside = |suffix: &str| PathBuf::from(format!("{}.before-restore-{}{suffix}", target.display(), now.format("%Y%m%d-%H%M%S%3f")));
     if target.exists() {
-        // Fold the WAL into the main file so that the kept copy is complete.
-        Connection::open(target)?.pragma_update(None, "journal_mode", "DELETE")?;
-    }
-    let mut restored = settle(&staged, target.exists().then_some(target), now)?;
-    if target.exists() {
-        let kept = companion(&format!(".before-restore-{}", now.format("%Y%m%d-%H%M%S%3f")));
-        std::fs::rename(target, &kept)?;
-        restored.kept = Some(kept);
+        std::fs::rename(target, aside(""))?;
+        restored.kept = Some(aside(""));
     }
     for suffix in ["-wal", "-shm"] {
-        let _ = std::fs::remove_file(companion(suffix));
+        // Of a damaged database these files may hold what can still be saved.
+        let _ = if damage.is_some() { std::fs::rename(companion(suffix), aside(suffix)) } else { std::fs::remove_file(companion(suffix)) };
     }
+    restored.replaced_was_damaged = damage;
     std::fs::rename(staged, target)?;
     Ok(restored)
+}
+
+/// Checks a database that is about to be replaced and folds its WAL into the main file, so that the
+/// kept copy is complete.
+fn readable(path: &Path) -> Result<()> {
+    let c = Connection::open(path)?;
+    let verdict: String = c.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+    let tables: i64 = c.query_row("SELECT count(*) FROM sqlite_schema WHERE name IN ('users', 'settings')", [], |r| r.get(0))?;
+    if verdict != "ok" || tables != 2 {
+        return Err(StorageError::Damaged(if verdict == "ok" { "this is not an Atlas database".into() } else { verdict }));
+    }
+    Ok(c.pragma_update(None, "journal_mode", "DELETE")?)
 }
 
 /// Ends in a restored database what must not come back with it.
@@ -208,8 +222,12 @@ fn settle(staged: &Path, replaced: Option<&Path>, now: Timestamp) -> Result<Rest
     }
     let time: String = serde_json::from_value(serde_json::to_value(now)?)?;
     let tx = c.transaction()?;
+    // Backups from before installations had a number of their own share random ids with them instead.
     let same: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM main.settings a JOIN replaced.settings b USING (key, value) WHERE key = 'installation')",
+        "SELECT EXISTS (SELECT 1 FROM main.settings a JOIN replaced.settings b USING (key, value) WHERE key = 'installation')
+             OR EXISTS (SELECT 1 FROM main.users JOIN replaced.users USING (id))
+             OR EXISTS (SELECT 1 FROM main.api_keys JOIN replaced.api_keys USING (id))
+             OR EXISTS (SELECT 1 FROM main.missions JOIN replaced.missions USING (id))",
         [],
         |r| r.get(0),
     )?;
@@ -239,7 +257,7 @@ fn settle(staged: &Path, replaced: Option<&Path>, now: Timestamp) -> Result<Rest
     )?;
     tx.commit()?;
     c.execute("DETACH replaced", [])?;
-    Ok(Restored { kept: None, keys_ended, missions_paused, same_installation: same })
+    Ok(Restored { kept: None, keys_ended, missions_paused, same_installation: same, replaced_was_damaged: None })
 }
 
 fn configure(c: &Connection) -> Result<()> {

@@ -5,7 +5,7 @@ import { useStore } from "../app/store";
 import { useSubPath } from "../app/work";
 import { useSources } from "../data/queries";
 import type { AiSettings, AiView, NewApiKey, ProviderSettings, ProviderStatus, Role, Scope } from "../data/schema";
-import { access, ai, settings, useAi, useCaller, useChange, useMay } from "../data/work";
+import { access, ai, settings, useAi, useCaller, useChange, useLoad, useMay } from "../data/work";
 import { useText } from "../i18n";
 import { actor } from "../panels/words";
 import { Ago, Button, Choice, Dialog, Facts, Field, Problem, Scroller, Switch } from "../ui";
@@ -50,6 +50,74 @@ function Setting({ title, help, children }: { title: string; help?: string; chil
       </div>
       <div>{children}</div>
     </section>
+  );
+}
+
+/** How far missions step back for everything else on the computer. */
+function Background() {
+  const { t, bytes, number } = useText();
+  const load = useLoad();
+  const save = useChange(settings.load, "load");
+  const [memory, setMemory] = useState<string>();
+  const [cpu, setCpu] = useState<string>();
+  const l = load.data;
+  if (!l) return null;
+  return (
+    <Setting title={t("settings.load")} help={t("settings.loadHelp")}>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate({
+            min_free_memory_mb: Number(memory ?? l.limits.min_free_memory_mb),
+            max_cpu_percent: Number(cpu ?? l.limits.max_cpu_percent),
+          });
+        }}
+      >
+        <Field label={t("settings.minMemory")}>
+          {(id) => (
+            <input
+              id={id}
+              type="number"
+              min={0}
+              step={1}
+              required
+              value={memory ?? l.limits.min_free_memory_mb}
+              onChange={(e) => setMemory(e.target.value)}
+            />
+          )}
+        </Field>
+        <Field label={t("settings.maxCpu")}>
+          {(id) => (
+            <input
+              id={id}
+              type="number"
+              min={10}
+              max={100}
+              required
+              value={cpu ?? l.limits.max_cpu_percent}
+              onChange={(e) => setCpu(e.target.value)}
+            />
+          )}
+        </Field>
+        {l.now && (
+          <p className="quiet">
+            {t("settings.loadNow")}:{" "}
+            {t("settings.loadValue", {
+              free: bytes(l.now.free_memory_mb * 1e6),
+              total: bytes(l.now.total_memory_mb * 1e6),
+              cpu: `${number(l.now.cpu_percent, 0)} %`,
+            })}
+          </p>
+        )}
+        {save.error && <Problem error={save.error} />}
+        <footer>
+          <Button type="submit" disabled={save.isPending || (memory === undefined && cpu === undefined)}>
+            {t("save")}
+          </Button>
+        </footer>
+      </form>
+    </Setting>
   );
 }
 
@@ -99,6 +167,7 @@ function General() {
               onChange={(on) => offline.mutate(on)}
             />
           </Setting>
+          <Background />
           <Setting title={t("settings.research")} help={t("settings.researchHelp")}>
             <div className="stack">
               <Switch

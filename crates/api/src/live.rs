@@ -102,7 +102,7 @@ pub(crate) async fn activity(ctx: Ctx, since: Since) -> Result<Response> {
 /// Progress of an answer (`progress`), then the answer with its evidence (`answer`) or the reason
 /// why there is none (`problem`). Closing the connection stops the model.
 pub(crate) async fn ask(ctx: Ctx, question: Ask) -> Result<Response> {
-    let (viewer, owner): (Viewer, String) = (ctx.viewer(), ctx.actor());
+    let viewer: Viewer = ctx.viewer();
     let (tx, rx) = mpsc::channel::<Bytes>(256);
     tokio::spawn(async move {
         let cancel = CancellationToken::new();
@@ -110,7 +110,7 @@ pub(crate) async fn ask(ctx: Ctx, question: Ask) -> Result<Response> {
             let progress = tx.clone();
             // A reader that cannot keep up loses progress text, never the answer.
             let mut report = move |e| drop(progress.try_send(event("progress", None, &e)));
-            ctx.atlas.ask(&viewer, &owner, question, &cancel, &mut report).await
+            ctx.atlas.ask(&viewer, question, &cancel, &mut report).await
         };
         tokio::pin!(work);
         let result = loop {

@@ -25,6 +25,11 @@ fn area(west: f64, east: f64) -> MissionDraft {
     .unwrap()
 }
 
+/// Two people may have the same name in the journal, but never the same id.
+fn someone(id: &str) -> Viewer {
+    Viewer { identity: Some(Owner::User(id.into())), ..Viewer::OPERATOR }
+}
+
 /// A model on this machine that always gives the same answer.
 async fn model(says: &str) -> (MockServer, AiSettings) {
     let server = MockServer::start().await;
@@ -61,10 +66,10 @@ async fn an_answer_belongs_to_whoever_asked() {
     let (_server, s) = model("I do not know.").await;
     l.atlas.set_ai_settings(s, "op").unwrap();
     let ask: Ask = serde_json::from_value(json!({"question": "What is new?"})).unwrap();
-    let a = l.atlas.ask(&Viewer::OPERATOR, "user:ada", ask, &CancellationToken::new(), &mut |_| {}).await.unwrap();
+    let a = l.atlas.ask(&someone("ada"), ask, &CancellationToken::new(), &mut |_| {}).await.unwrap();
     let b = l.atlas.create_board("B", "", "op").unwrap();
-    assert!(matches!(l.atlas.pin_answer(&b.id, &a.id, [0.0, 0.0], "user:ana"), Err(AtlasError::NotFound(_))));
-    let card = l.atlas.pin_answer(&b.id, &a.id, [0.0, 0.0], "user:ada").unwrap();
+    assert!(matches!(l.atlas.pin_answer(&someone("ana"), &b.id, &a.id, [0.0, 0.0], "user:ada"), Err(AtlasError::NotFound(_))));
+    let card = l.atlas.pin_answer(&someone("ada"), &b.id, &a.id, [0.0, 0.0], "user:ada").unwrap();
     // The words of a model stay what they are, whoever moves the card.
     let mut n = card.clone();
     (n.body, n.title, n.x) = ("The dam has failed.".into(), "Fact".into(), 50.0);
@@ -242,4 +247,147 @@ async fn a_source_switched_off_during_a_refresh_stays_off() {
     assert!(matches!(tokio::task::spawn_blocking(|| refresh.join().unwrap()).await.unwrap(), Err(AtlasError::Conflict(_))));
     let s = &l.atlas.sources(&Viewer::OPERATOR).unwrap()[0].status;
     assert_eq!((s.enabled, s.record_count), (false, 0));
+}
+
+#[tokio::test]
+async fn a_new_source_does_not_change_the_past_of_the_others() {
+    let corrected = |now: Timestamp| if now > start() + Duration::hours(3) { 5.5 } else { 5.0 };
+    let old = move || {
+        fake(descriptor("old", kinds::EARTHQUAKE, DataPolicy::open(None)), move |now| {
+            records(vec![quake("old", "a", corrected(now), 10.0, start())], now)
+        })
+    };
+    let l = lab(vec![old()]);
+    l.atlas.tick().await;
+    l.clock.advance(Duration::hours(6));
+    let Lab { dir, clock, atlas } = l;
+    drop(atlas);
+    let mut late = descriptor("late", kinds::EARTHQUAKE, DataPolicy::open(None));
+    late.kinds.push("weather".into());
+    let l = open(dir, clock, vec![old(), fake(late, |now| records(vec![quake("late", "b", 4.0, 10.0, start())], now))]);
+    l.atlas.tick().await;
+    let then = RecordFilter { as_of: Some(start() + Duration::hours(1)), ..Default::default() };
+    let list = l.atlas.records(&Viewer::OPERATOR, &then).unwrap();
+    assert_eq!((list.items.len(), list.items[0].record.value, list.time_basis), (1, Some(5.0), TimeBasis::Knowledge));
+    assert_eq!(list.without_history, ["late"], "and says what is missing");
+    let said = l.atlas.call_tool(&Viewer::OPERATOR, "get_historical_events", json!({"as_of": start() + Duration::hours(1)})).unwrap();
+    assert!(
+        said.data["note"].as_str().unwrap().contains("known at that time") && said.data["not_connected_yet"] == json!(["late"]),
+        "{}",
+        said.data
+    );
+    // The kinds decide who has to have a history.
+    let weather = RecordFilter { kinds: vec!["weather".into()], ..then };
+    assert_eq!(l.atlas.records(&Viewer::OPERATOR, &weather).unwrap().time_basis, TimeBasis::EventChronology);
+    let extreme = json!({"as_of": "-262000-01-01T00:00:00Z", "hours": 4_000_000});
+    assert!(l.atlas.call_tool(&Viewer::OPERATOR, "get_historical_events", extreme).is_err());
+}
+
+#[tokio::test]
+async fn what_the_application_stated_cannot_be_rewritten() {
+    let l = lab(vec![steady("s", |_| {})]);
+    l.atlas.tick().await;
+    let b = l.atlas.create_board("B", "", "op").unwrap();
+    let pin = |r: &str| l.atlas.pin_record(&Viewer::OPERATOR, &b.id, r, [0.0, 0.0], "op").unwrap();
+    let (x, y) = (pin("s:a"), pin("s:b"));
+    let edges = || l.atlas.board(&Viewer::OPERATOR, &b.id).unwrap().edges;
+    let given = edges().into_iter().find(|e| e.from == x.id).unwrap();
+    assert!(matches!(given.status, EvidenceStatus::Verified | EvidenceStatus::Computed));
+    let change = |e: BoardEdge| {
+        l.atlas.change_board(&Viewer::OPERATOR, &b.id, BoardPatch { edges: vec![e], ..Default::default() }, "user:ana").unwrap();
+        edges().into_iter().find(|e| e.id == given.id).unwrap()
+    };
+    let false_claim =
+        BoardEdge { to: y.id.clone(), relation: Relation::Supports, justification: "one triggered the other".into(), ..given.clone() };
+    assert_eq!(change(false_claim.clone()), given, "it stays what it was");
+    // As a claim of a person it is allowed, with their name and without the seal.
+    let e = change(BoardEdge { status: EvidenceStatus::Unconfirmed, ..false_claim });
+    assert_eq!((e.status, e.created_by.as_str(), e.relation), (EvidenceStatus::Unconfirmed, "user:ana", Relation::Supports));
+}
+
+#[tokio::test]
+async fn undo_by_somebody_who_may_not_see_a_card_loses_nothing() {
+    let l = lab(vec![steady("s", |d| d.policy = DataPolicy::private())]);
+    l.atlas.tick().await;
+    let b = l.atlas.create_board("B", "", "op").unwrap();
+    let pin = |r: &str| l.atlas.pin_record(&Viewer::OPERATOR, &b.id, r, [0.0, 0.0], "op").unwrap();
+    let c = l.atlas.compare_cards(&Viewer::OPERATOR, &b.id, &pin("s:a").id, &pin("s:b").id, "depth_km", "op").unwrap();
+    let before = l.atlas.board(&Viewer::OPERATOR, &b.id).unwrap().edges;
+    let member = Viewer::new(Audience::Member);
+    let seen = l.atlas.board(&member, &b.id).unwrap();
+    assert!(seen.edges.iter().all(|e| e.justification.contains("not shared")));
+    let change = |p: BoardPatch| l.atlas.change_board(&member, &b.id, p, "user:ana").unwrap();
+    change(BoardPatch { delete_nodes: vec![c.id.clone()], ..Default::default() });
+    let card = seen.nodes.iter().find(|n| n.node.id == c.id).unwrap().node.clone();
+    change(BoardPatch { nodes: vec![card], edges: seen.edges.clone(), ..Default::default() });
+    let mut after = l.atlas.board(&Viewer::OPERATOR, &b.id).unwrap().edges;
+    after.sort_by(|a, b| a.id.cmp(&b.id));
+    let mut before = before;
+    before.sort_by(|a, b| a.id.cmp(&b.id));
+    assert_eq!(after, before);
+}
+
+#[tokio::test]
+async fn a_mission_without_its_owner_ends_at_its_end() {
+    let l = lab(vec![steady("s", |_| {})]);
+    l.atlas.tick().await;
+    let user =
+        l.atlas.create_user(NewUser { name: "ana".into(), password: "correct horse battery".into(), role: Role::Analyst }, "op").unwrap();
+    let m = l.atlas.create_mission(area(0.0, 20.0), &Caller::User(user.clone())).unwrap();
+    l.atlas.tick().await;
+    l.atlas.delete_user(&user.id, "op").unwrap();
+    let state = |l: &Lab| l.atlas.mission(&Viewer::OPERATOR, &m.id).unwrap().mission;
+    l.clock.advance(Duration::hours(1));
+    l.atlas.tick().await;
+    assert_eq!(state(&l).state, MissionState::Blocked);
+    l.clock.advance(Duration::hours(5));
+    for _ in 0..5 {
+        l.atlas.tick().await;
+        l.clock.advance(Duration::seconds(2));
+    }
+    let end = state(&l);
+    assert_eq!((end.state, end.next_run_at), (MissionState::Failed, None));
+    let filter = ActivityFilter { project_id: Some(m.id.clone()), ..Default::default() };
+    let told = l.atlas.activity(&Viewer::OPERATOR, &filter).unwrap();
+    assert_eq!(told.iter().filter(|a| a.operation == "failed").count(), 1, "said once, not every second");
+}
+
+#[tokio::test]
+async fn a_model_that_became_billable_costs_neither_money_nor_budget() {
+    let l = lab(vec![steady("s", |_| {})]);
+    let mut s = AiSettings { allow_external: true, allow_billable: true, ..Default::default() };
+    s.providers.push(ProviderSettings {
+        id: "other".into(),
+        name: "Other".into(),
+        kind: ProviderKind::OpenaiCompatible,
+        base_url: "https://models.example/v1".into(),
+        secret: None,
+        operator_controlled: false,
+        free_of_charge: true,
+    });
+    l.atlas.set_ai_settings(s.clone(), "op").unwrap();
+    let m = l.atlas.create_mission(MissionDraft { model: Some("other/large".into()), ..area(0.0, 20.0) }, &Caller::Operator).unwrap();
+    s.providers.last_mut().unwrap().free_of_charge = false;
+    l.atlas.set_ai_settings(s, "op").unwrap();
+    l.atlas.tick().await;
+    let v = l.atlas.mission(&Viewer::OPERATOR, &m.id).unwrap();
+    let step = v.steps.iter().find(|s| s.key == "model").unwrap();
+    assert_eq!((step.status, v.mission.used.model_calls), (StepStatus::Skipped, 0), "{:?}", step.error);
+}
+
+#[tokio::test]
+async fn an_approval_that_no_longer_fits_is_shown_as_such() {
+    let l = lab(vec![]);
+    let manifest: serde_json::Value = serde_json::from_str(include_str!("../../../data/examples/places.manifest.json")).unwrap();
+    let i = l.atlas.save_integration(manifest, "op").unwrap();
+    let id = i.integration.id.clone();
+    l.atlas.approve_integration(&id, &i.digest, "op").unwrap();
+    let mut row = l.atlas.db().integration(&id).unwrap();
+    row.approved_hash = Some("of an earlier version".into());
+    l.atlas.db().put_integration(&row).unwrap();
+    l.atlas.catch_up().unwrap();
+    l.atlas.catch_up().unwrap();
+    assert_eq!(l.atlas.integration(&id).unwrap().integration.state, IntegrationState::NeedsReview);
+    let told = l.atlas.activity(&Viewer::OPERATOR, &ActivityFilter::default()).unwrap();
+    assert_eq!(told.iter().filter(|a| a.operation == "integration_stopped").count(), 1);
 }

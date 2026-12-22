@@ -54,7 +54,10 @@ impl Atlas {
         }
         for i in stored.iter().filter(|i| i.state == IntegrationState::Active && self.entry(&i.id).is_err()) {
             if let Err(e) = self.activate(i) {
-                tracing::error!("integration {}: {e}", i.id);
+                // It does not run, so the list must not call it active.
+                let review = Integration { state: IntegrationState::NeedsReview, updated_at: self.now(), ..i.clone() };
+                self.0.db.put_integration(&review)?;
+                self.log_system("scheduler", "integration_stopped", &format!("Integration {} has to be reviewed again: {e}", i.id));
             }
         }
         Ok(())

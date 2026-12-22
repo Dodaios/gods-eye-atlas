@@ -331,6 +331,28 @@ impl Db {
         Ok(())
     }
 
+    /// Ends a key and puts its successor in its place, also as the owner of missions.
+    pub fn rotate_api_key(&self, old: &str, next: &ApiKey, secret_hash: &str, now: Timestamp) -> Result<()> {
+        let mut conn = self.write();
+        let tx = conn.transaction()?;
+        let ended = tx.execute(
+            "UPDATE api_keys SET payload = json_set(payload, '$.revoked_at', ?) WHERE id = ? AND payload ->> '$.revoked_at' IS NULL",
+            params![iso(now)?, old],
+        )?;
+        if ended == 0 {
+            return Err(StorageError::Conflict("the key was revoked meanwhile".into()));
+        }
+        tx.execute(
+            "INSERT INTO api_keys (id, secret_hash, payload) VALUES (?, ?, ?)",
+            params![next.id, secret_hash, serde_json::to_string(next)?],
+        )?;
+        tx.execute(
+            "UPDATE missions SET payload = json_set(payload, '$.owner.id', ?) WHERE payload ->> '$.owner.type' = 'key' AND payload ->> '$.owner.id' = ?",
+            params![next.id, old],
+        )?;
+        Ok(tx.commit()?)
+    }
+
     /// Notes the time of use and nothing else, so it can never undo a revocation made meanwhile.
     pub fn touch_api_key(&self, id: &str, now: Timestamp) -> Result<()> {
         self.write()

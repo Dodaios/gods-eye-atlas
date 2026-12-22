@@ -156,6 +156,7 @@ fn unsafe_or_inconsistent_manifests_are_refused() {
         ("zone", json!({"mapping": {"time": {"from": "/t", "timezone": "Mars/Base"}}})),
         ("half a position", json!({"mapping": {"longitude": null}})),
         ("no attribution", json!({"license": {"attribution": " "}})),
+        ("no licence", json!({"license": {"name": ""}})),
     ] {
         assert!(weather(patch).validate().is_err(), "{why} must be refused");
     }
@@ -236,4 +237,29 @@ fn the_real_natural_events_of_nasa_are_read() {
     );
     // Its track has no time and cannot be shown, but it keeps the iceberg listed.
     assert_eq!((b.rejected.len(), b.unread_keys.len(), b.complete), (1, 1, true));
+}
+
+/// People copy the example of the guide, so it has to be right.
+#[test]
+fn the_manifest_in_the_guide_works() {
+    let guide = include_str!("../../../docs/CONNECTORS.md");
+    let json = guide.split("```json\n").nth(1).unwrap().split("```").next().unwrap();
+    let m: Manifest = serde_json::from_str(json).unwrap();
+    m.validate().unwrap();
+    let body = json!({"stations": [{"id": "a", "name": "Hill", "lon": 8.0, "lat": 50.0, "observed_at": "2026-12-22T10:00:00Z", "temperature_f": 50.0}]});
+    let b = parse(&m, body.to_string().as_bytes(), Utc::now()).unwrap();
+    assert_eq!(b.records[0].value.map(f64::round), Some(10.0));
+}
+
+/// Approvals are stored as digests. If this one changes, every source approved with an earlier
+/// version stops until somebody reviews it again, so new fields must be left out when unset.
+#[test]
+fn an_update_of_the_program_does_not_end_approvals() {
+    let m: Manifest = serde_json::from_value(json!({
+        "id": "stations", "name": "Stations", "provider": "P", "license": {"name": "CC0", "attribution": "P"}, "format": "json",
+        "request": {"url": "https://a.example/x", "interval_secs": 900}, "mapping": {"key": "/id", "title": "/name", "time": {"from": "/t"}},
+        "kind": "weather", "layer": {"title": "S", "style": {"color": "#8fb8de", "shape": "circle"}}
+    }))
+    .unwrap();
+    assert_eq!(m.digest(), "dba56167fafa3b8dad119c67bed847973aa7d19ca1378dbdc2c68fba8fa1b33e");
 }

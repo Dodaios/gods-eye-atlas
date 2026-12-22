@@ -47,7 +47,7 @@ fn a_correction_creates_a_revision_and_the_past_stays_readable() {
     let revs = db.revisions("usgs:a").unwrap();
     assert_eq!((revs[0].known_from, revs[0].known_to), (t(1), Some(t(3))));
     assert_eq!((revs[1].known_from, revs[1].known_to), (t(3), None));
-    assert_eq!(db.knowledge_since(None).unwrap(), Some(t(1)));
+    assert_eq!(db.knowledge_since().unwrap(), Some(t(1)));
 }
 
 #[test]
@@ -500,15 +500,15 @@ fn a_complete_list_withdraws_what_it_no_longer_has() {
 #[test]
 fn knowledge_begins_with_each_source() {
     let (_d, db) = open();
-    assert_eq!(db.knowledge_since(None).unwrap(), None);
+    assert_eq!(db.knowledge_since().unwrap(), None);
     db.ingest_records(&[quake("a", 0.0, 0.0, 4.0, t(1))], t(5)).unwrap();
     db.ingest_records(&[Record::new("late", "1", "x", "x", t(0), t(0))], t(9)).unwrap();
-    let since = |s: &[&str]| db.knowledge_since(Some(&s.iter().map(|s| s.to_string()).collect::<Vec<_>>())).unwrap();
+    let since = |s: &[&str]| db.since(&s.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap().into_iter().map(|(_, t)| t).max();
     assert_eq!(
         (since(&["usgs"]), since(&["late"]), since(&["usgs", "late"]), since(&["none"])),
         (Some(t(5)), Some(t(9)), Some(t(9)), None)
     );
-    assert_eq!(db.knowledge_since(None).unwrap(), Some(t(5)));
+    assert_eq!(db.knowledge_since().unwrap(), Some(t(5)));
 }
 
 /// A backup from before must not give back what was taken away since.
@@ -574,4 +574,103 @@ fn restoring_revives_neither_access_nor_missions() {
     };
     assert_eq!((r.same_installation, r.keys_ended, r.missions_paused, r.kept), (false, 2, 2, None));
     assert_eq!(Db::open(&elsewhere).unwrap().users().unwrap().len(), 2);
+}
+
+/// A row as the third version stored it, before copies carried their sources.
+fn old_row(c: &rusqlite::Connection, table: &str, id: &str, extra: &[(&str, &dyn rusqlite::ToSql)], payload: serde_json::Value) {
+    let names: Vec<_> = ["id", "payload"].into_iter().chain(extra.iter().map(|(n, _)| *n)).collect();
+    let marks = vec!["?"; names.len()].join(", ");
+    let text = payload.to_string();
+    let mut values: Vec<&dyn rusqlite::ToSql> = vec![&id, &text];
+    values.extend(extra.iter().map(|(_, v)| *v));
+    c.execute(&format!("INSERT INTO {table} ({}) VALUES ({marks})", names.join(", ")), values.as_slice()).unwrap();
+}
+
+#[test]
+fn data_from_before_the_rights_followed_copies_is_covered_afterwards() {
+    let d = TempDir::new().unwrap();
+    let path = d.path().join("atlas.db");
+    {
+        let old = rusqlite::Connection::open(&path).unwrap();
+        for sql in &atlas_storage::MIGRATIONS[..3] {
+            old.execute_batch(sql).unwrap();
+        }
+        old.pragma_update(None, "user_version", 3).unwrap();
+        for (n, source) in [(1, "usgs"), (2, "other")] {
+            let r = Record { source_id: source.into(), id: format!("{source}:a"), ..quake("a", 1.0, 1.0, 4.0, t(1)) };
+            let (id, text) = (r.id.clone(), serde_json::to_string(&r).unwrap());
+            old.execute("INSERT INTO records (rid, id, source_id, kind, event_time, value, withdrawn, revision, known_from, verified_at, hash, payload) VALUES (?1, ?2, ?3, 'earthquake', 1, 4.0, 0, 1, 1, 1, '', ?4)", rusqlite::params![n, id, source, text]).unwrap();
+        }
+        old_row(&old, "boards", "b", &[("updated_at", &1)], json!({"id": "b", "title": "B", "created_at": t(0), "updated_at": t(0)}));
+        let node = |kind: &str, by: &str, data: serde_json::Value| json!({"id": kind, "board_id": "b", "node_type": kind, "class": "annotation", "title": "", "body": "", "x": 0.0, "y": 0.0, "data": data, "created_by": by, "created_at": t(0), "updated_at": t(0)});
+        let pair = json!({"left": {"record_id": "usgs:a"}, "right": {"record_id": "other:a"}});
+        for n in [
+            node("calculation", "user:ada", pair),
+            node("finding", "agent:ollama/x", json!({})),
+            node("note", "user:ada", json!({})),
+            node("document", "agent:web_research", json!({})),
+        ] {
+            old_row(&old, "board_nodes", n["node_type"].as_str().unwrap(), &[("board_id", &"b")], n.clone());
+        }
+        let m = |state: &str| json!({"id": state, "title": "M", "objective": "", "starts_at": t(0), "ends_at": t(99), "interval_secs": 60, "source_ids": [], "allow_research": false, "budget": MissionBudget::default(), "state": state, "board_id": "b", "cycle": 1, "next_run_at": t(1), "created_at": t(0), "updated_at": t(0)});
+        for state in ["WAITING", "COMPLETED"] {
+            old_row(&old, "missions", state, &[("state", &state), ("next_run_at", &1)], m(state));
+        }
+        let a = json!({"id": 1, "at": t(1), "stream": "agent", "actor": "agent:report", "operation": "report", "message": "1007 cm", "outcome": "ok", "project_id": "WAITING"});
+        old_row(&old, "activity", "1", &[("at", &1), ("stream", &"agent"), ("project_id", &"WAITING")], a);
+    }
+    let db = Db::open(&path).unwrap();
+    let nodes = db.board("b").unwrap().nodes;
+    let of = |id: &str| nodes.iter().find(|n| n.id == id).unwrap().derived_from.clone();
+    let mut both = of("calculation");
+    both.sort();
+    assert_eq!(both, ["other", "usgs"], "a calculation still knows its records");
+    assert_eq!((of("finding"), of("note"), of("document")), (vec!["?".to_owned()], vec![], vec![]));
+    let m = db.mission("WAITING").unwrap();
+    assert_eq!(
+        (m.state, m.next_run_at, m.read_from),
+        (MissionState::Paused, None, vec!["?".to_owned()]),
+        "nobody knows whose rights it had"
+    );
+    assert_eq!(db.mission("COMPLETED").unwrap().state, MissionState::Completed);
+    assert_eq!(db.activity(None, None, None, None, 10).unwrap()[0].derived_from, ["?"]);
+}
+
+#[test]
+fn a_damaged_database_can_be_replaced_and_is_kept() {
+    let (d, db) = open();
+    db.ingest_records(&[quake("a", 1.0, 1.0, 4.0, t(1))], t(1)).unwrap();
+    let (copy, path) = (d.path().join("backup.db"), db.path().to_owned());
+    db.backup_to(&copy).unwrap();
+    drop(db);
+    rusqlite::Connection::open(&path).unwrap().pragma_update(None, "journal_mode", "DELETE").unwrap();
+    let whole = std::fs::read(&path).unwrap();
+    let mut torn = whole.clone();
+    torn[4096..whole.len() - 4096].fill(7);
+    for (what, content) in
+        [("noise", vec![9; 5000]), ("cut off", whole[..whole.len() / 3].to_vec()), ("overwritten", torn), ("empty", vec![])]
+    {
+        std::fs::write(&path, &content).unwrap();
+        let r = restore(&copy, &path).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert!(r.replaced_was_damaged.is_some() && !r.same_installation, "{what}");
+        assert_eq!(std::fs::read(r.kept.unwrap()).unwrap(), content, "{what}: whatever can still be saved is there");
+        assert_eq!(Db::open(&path).unwrap().count_records(&RecordQuery::default()).unwrap(), 1, "{what}");
+    }
+}
+
+/// Backups of the first versions have no number of their installation, but its random ids.
+#[test]
+fn an_old_backup_of_this_installation_is_recognised() {
+    let (d, db) = open();
+    let user = |id: &str| -> User { serde_json::from_value(json!({"id": id, "name": id, "role": "admin", "created_at": t(0)})).unwrap() };
+    db.put_user(&user("stays"), "h").unwrap();
+    db.put_user(&user("goes"), "h").unwrap();
+    let copy = d.path().join("backup.db");
+    db.backup_to(&copy).unwrap();
+    rusqlite::Connection::open(&copy).unwrap().execute("UPDATE settings SET value = '\"before\"' WHERE key = 'installation'", []).unwrap();
+    db.delete_user("goes").unwrap();
+    let path = db.path().to_owned();
+    drop(db);
+    assert!(restore(&copy, &path).unwrap().same_installation);
+    assert_eq!(Db::open(&path).unwrap().users().unwrap().len(), 1, "who was removed stays removed");
 }

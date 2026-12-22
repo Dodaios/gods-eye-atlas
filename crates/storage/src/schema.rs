@@ -191,4 +191,29 @@ END;
 -- Tells a backup of this installation from one of another.
 INSERT INTO settings VALUES ('installation', json_quote(lower(hex(randomblob(16)))));
 "#,
+    r#"
+-- Written before copies carried their sources. Calculations still know their records; everything
+-- else gets '?', a source that does not exist, so that only the operator sees it.
+UPDATE board_nodes SET payload = json_set(payload, '$.derived_from', json(CASE
+    WHEN (SELECT count(*) FROM records r WHERE r.id IN (board_nodes.payload ->> '$.data.left.record_id', board_nodes.payload ->> '$.data.right.record_id')) = 2
+    THEN (SELECT json_group_array(DISTINCT r.source_id) FROM records r
+          WHERE r.id IN (board_nodes.payload ->> '$.data.left.record_id', board_nodes.payload ->> '$.data.right.record_id'))
+    ELSE '["?"]' END))
+ WHERE coalesce(json_array_length(payload, '$.derived_from'), 0) = 0 AND payload ->> '$.record_id' IS NULL
+   AND (payload ->> '$.node_type' = 'calculation'
+        OR payload ->> '$.created_by' LIKE 'agent:%' AND payload ->> '$.node_type' NOT IN ('data_source', 'document'));
+UPDATE board_removed SET payload = json_set(payload, '$.derived_from', json('["?"]'))
+ WHERE is_node AND coalesce(json_array_length(payload, '$.derived_from'), 0) = 0 AND payload ->> '$.record_id' IS NULL
+   AND (payload ->> '$.node_type' = 'calculation'
+        OR payload ->> '$.created_by' LIKE 'agent:%' AND payload ->> '$.node_type' NOT IN ('data_source', 'document'));
+UPDATE activity SET payload = json_set(payload, '$.derived_from', json('["?"]'))
+ WHERE coalesce(json_array_length(payload, '$.derived_from'), 0) = 0 AND project_id IS NOT NULL AND stream IN ('agent', 'research');
+
+-- Nobody knows any more who started these missions, so they do not go on with the rights of the operator.
+UPDATE missions SET payload = json_set(payload, '$.read_from', json('["?"]'))
+ WHERE payload -> '$.owner' IS NULL OR coalesce(json_array_length(payload, '$.read_from'), 0) = 0 AND payload ->> '$.cycle' > 0;
+UPDATE missions SET state = 'PAUSED', next_run_at = NULL,
+    payload = json_set(payload, '$.state', 'PAUSED', '$.next_run_at', NULL, '$.state_reason', 'started before an update; an administrator can resume it')
+ WHERE payload -> '$.owner' IS NULL AND state NOT IN ('CANCELLED', 'COMPLETED', 'FAILED', 'PAUSED');
+"#,
 ];

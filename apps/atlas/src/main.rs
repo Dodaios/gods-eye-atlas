@@ -261,6 +261,13 @@ async fn main() -> anyhow::Result<()> {
             println!("Restored into {}. Everybody has to sign in again.", dir.display());
             if r.same_installation {
                 println!("Accounts, approvals and settings that changed since the backup stay as they are now.");
+            } else {
+                println!(
+                    "Nothing could be compared with this installation: the accounts of the backup are back, also those deleted since. Check them."
+                );
+            }
+            if let Some(why) = &r.replaced_was_damaged {
+                println!("The database that was here before is damaged: {why}");
             }
             if r.keys_ended > 0 {
                 println!("{} API key(s) ended, because nothing shows that they are still meant to work. Create new ones.", r.keys_ended);

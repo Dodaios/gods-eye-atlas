@@ -79,7 +79,8 @@ impl Atlas {
         let quiet = |s: &String| a.operation != "revised" || self.may_see_field(viewer, s, EVERY_FIELD);
         subject
             && a.source_id.iter().all(|s| self.may_see(viewer, s) && quiet(s))
-            && a.derived_from.iter().all(|s| self.may_see_field(viewer, s, "value"))
+            // An entry does not say which field it repeats, so none may be withheld.
+            && (viewer.is_operator() || a.derived_from.iter().all(|s| self.may_see_field(viewer, s, EVERY_FIELD)))
     }
 }
 

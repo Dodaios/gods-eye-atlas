@@ -15,7 +15,7 @@ import type {
   MissionStep,
   Verification,
 } from "../data/schema";
-import { boards, missions, useAi, useBoards, useChange, useMay } from "../data/work";
+import { boards, missions, useAi, useBoards, useChange, useLoad, useMay } from "../data/work";
 import { useText } from "../i18n";
 import { readable } from "../panels/words";
 import { Ago, Button, Choice, Dialog, Empty, Facts, Field, Outside, Problem } from "../ui";
@@ -41,6 +41,7 @@ export function AgentsWorkspace() {
           ]}
         />
       </header>
+      {tab === "missions" && <LoadNote />}
       {tab === "ask" ? <Questions /> : id === "missions" ? <Missions onOpen={open} /> : <Mission id={id as string} />}
     </div>
   );
@@ -546,6 +547,19 @@ function NewMission({ onClose, onCreated }: { onClose: () => void; onCreated: (i
   );
 }
 
+/** Says why missions wait, while they do. */
+function LoadNote() {
+  const { t, bytes, number } = useText();
+  const l = useLoad().data;
+  if (!l?.now || l.pressure === "none") return null;
+  const values = { free: bytes(l.now.free_memory_mb * 1e6), cpu: `${number(l.now.cpu_percent, 0)} %` };
+  return (
+    <p className="warning" role="status">
+      {t(l.pressure === "busy" ? "load.busy" : "load.low_memory", values)}
+    </p>
+  );
+}
+
 function Mission({ id }: { id: string }) {
   const sources = useSources().data;
   const { t, full, number, bytes, name } = useText();
@@ -569,6 +583,7 @@ function Mission({ id }: { id: string }) {
           <MissionBadge state={m.state} />
         </p>
         {m.state_reason && <p className="warning">{m.state_reason}</p>}
+        {view.data.not_shared && <p className="warning">{t("mission.notShared")}</p>}
       </header>
       <div className="buttons">
         <a className="button" href={`#/board/${encodeURIComponent(m.board_id)}`}>

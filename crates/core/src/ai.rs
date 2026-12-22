@@ -215,7 +215,6 @@ impl Atlas {
     pub async fn ask(
         &self,
         caller: &Viewer,
-        owner: &str,
         ask: Ask,
         cancel: &CancellationToken,
         on_event: &mut (dyn FnMut(Event) + Send),
@@ -269,7 +268,7 @@ impl Atlas {
         self.log(vec![done]);
         let answer = Answer { id: run_id.clone(), question, model: format!("{}/{model}", info.id), processing: info.processing, report };
         let mut kept = self.0.answers.lock().expect("answer lock");
-        kept.push_back((owner.to_owned(), answer.clone()));
+        kept.push_back((caller.identity.clone(), answer.clone()));
         if kept.len() > KEPT_ANSWERS {
             kept.pop_front();
         }
@@ -278,10 +277,11 @@ impl Atlas {
 
     /// Keeps an answer as a card, marked as a model's explanation, with the evidence it used. Only
     /// answers this installation gave to the same person can be pinned.
-    pub fn pin_answer(&self, board: &str, answer_id: &str, at: [f64; 2], actor: &str) -> Result<atlas_domain::BoardNode> {
+    pub fn pin_answer(&self, viewer: &Viewer, board: &str, answer_id: &str, at: [f64; 2], actor: &str) -> Result<atlas_domain::BoardNode> {
         use atlas_domain::*;
         self.0.db.board(board)?;
-        let found = self.0.answers.lock().expect("answer lock").iter().find(|(owner, a)| a.id == answer_id && owner == actor).cloned();
+        let found =
+            self.0.answers.lock().expect("answer lock").iter().find(|(owner, a)| a.id == answer_id && *owner == viewer.identity).cloned();
         let (_, a) = found.ok_or_else(|| AtlasError::NotFound("this answer (answers are kept until the next restart)".into()))?;
         let report = &a.report;
         let now = self.now();
@@ -307,6 +307,9 @@ impl Atlas {
             created_at: now,
             updated_at: now,
         };
+        if self.card_for(viewer, &node).is_none() {
+            return Err(AtlasError::Forbidden("this answer repeats a source you have no access to any more".into()));
+        }
         self.0.db.put_board_items(std::slice::from_ref(&node), &[], now)?;
         self.log_derived(board, actor, "pin_answer", format!("Answer to “{}” added", node.title), &node.derived_from);
         Ok(node)

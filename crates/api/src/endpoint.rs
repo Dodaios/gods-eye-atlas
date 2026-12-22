@@ -254,12 +254,12 @@ impl Api {
                     let path = path.iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
                     let ctx = Ctx {
                         atlas: server.0.atlas.clone(),
-                        server,
                         caller,
                         path,
                         session: crate::guard::cookie(&headers).map(str::to_owned),
-                        address: crate::guard::address(&headers, peer.map(|p| p.0.0.ip())),
+                        address: crate::guard::address(&server.0.mode, &headers, peer.map(|p| p.0.0.ip())),
                         headers,
+                        server,
                     };
                     handler(ctx, Input { query, body }).await.unwrap_or_else(|e| Problem(e).into_response())
                 }

@@ -176,14 +176,20 @@ impl Db {
         if out.is_empty() { Err(StorageError::NotFound(format!("record {id}"))) } else { Ok(out) }
     }
 
-    /// The moment from which `as_of` can say something about every one of these sources; without a
-    /// list, about any source at all. `None` if nothing was ever stored.
-    pub fn knowledge_since(&self, source_ids: Option<&[String]>) -> Result<Option<Timestamp>> {
-        let (sql, ids) = match source_ids {
-            Some(ids) => (format!("SELECT max(since) FROM record_counts WHERE source_id IN ({})", marks(ids.len())), ids),
-            None => ("SELECT min(since) FROM record_counts".to_owned(), &[][..]),
-        };
-        Ok(self.read().prepare_cached(&sql)?.query_row(params_from_iter(ids), |r| r.get::<_, Option<i64>>(0))?.map(ts))
+    /// The moment from which `as_of` can say something about each of these sources. Sources that
+    /// never stored anything are missing.
+    pub fn since(&self, source_ids: &[String]) -> Result<Vec<(String, Timestamp)>> {
+        let sql =
+            format!("SELECT source_id, since FROM record_counts WHERE since IS NOT NULL AND source_id IN ({})", marks(source_ids.len()));
+        let conn = self.read();
+        let mut st = conn.prepare_cached(&sql)?;
+        let rows = st.query_map(params_from_iter(source_ids), |r| Ok((r.get(0)?, ts(r.get(1)?))))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The first moment about which anything is known.
+    pub fn knowledge_since(&self) -> Result<Option<Timestamp>> {
+        Ok(self.read().prepare_cached("SELECT min(since) FROM record_counts")?.query_row([], |r| r.get::<_, Option<i64>>(0))?.map(ts))
     }
 
     /// Marks everything of a source as withdrawn that a complete new list no longer has.

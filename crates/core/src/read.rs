@@ -22,6 +22,8 @@ pub struct Viewer {
     pub missions: bool,
     /// Whether the journal shows what administrators did.
     pub administration: bool,
+    /// The person or key itself, for what belongs to them: their missions and answers.
+    pub identity: Option<Owner>,
 }
 
 impl Viewer {
@@ -32,7 +34,13 @@ impl Viewer {
         boards: true,
         missions: true,
         administration: true,
+        identity: Some(Owner::Operator),
     };
+
+    /// Whether nothing is kept from this viewer, not even what a removed source left behind.
+    pub(crate) fn is_operator(&self) -> bool {
+        self.audience == Audience::Operator && self.on_behalf_of.is_empty() && self.source_ids.is_none() && self.administration
+    }
 
     /// Boards are included for people and for models on the operator's own machines.
     pub fn new(audience: Audience) -> Self {
@@ -44,6 +52,7 @@ impl Viewer {
             boards: person || audience == Audience::LocalAi,
             missions: person,
             administration: audience == Audience::Operator,
+            identity: None,
         }
     }
 
@@ -140,6 +149,9 @@ pub struct RecordList {
     /// Pass as `cursor` to continue; `null` at the end.
     pub next: Option<String>,
     pub time_basis: TimeBasis,
+    /// Sources that were connected only after the requested time, so their entries are missing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub without_history: Vec<String>,
     pub attribution: Vec<Attribution>,
 }
 
@@ -275,15 +287,17 @@ impl Atlas {
     }
 
     /// Before the first recorded revision nobody can say what was known, only what had happened.
-    fn time_basis(&self, as_of: Option<Timestamp>, source_ids: &[String]) -> Result<TimeBasis> {
-        Ok(match as_of {
-            None => TimeBasis::Current,
-            Some(t) if self.0.db.knowledge_since(Some(source_ids))?.is_some_and(|k| t >= k) => TimeBasis::Knowledge,
-            Some(_) => TimeBasis::EventChronology,
+    /// One source with a history is enough to show what was known; those that came later are named.
+    fn time_basis(&self, as_of: Option<Timestamp>, source_ids: &[String]) -> Result<(TimeBasis, Vec<String>)> {
+        let Some(t) = as_of else { return Ok((TimeBasis::Current, vec![])) };
+        let (known, later): (Vec<_>, Vec<_>) = self.0.db.since(source_ids)?.into_iter().partition(|(_, since)| *since <= t);
+        Ok(match known.is_empty() {
+            true => (TimeBasis::EventChronology, vec![]),
+            false => (TimeBasis::Knowledge, later.into_iter().map(|(id, _)| id).collect()),
         })
     }
 
-    fn storage_query(&self, viewer: &Viewer, f: &RecordFilter) -> Result<(RecordQuery, TimeBasis)> {
+    fn storage_query(&self, viewer: &Viewer, f: &RecordFilter) -> Result<(RecordQuery, TimeBasis, Vec<String>)> {
         // A filter on a field that is withheld would reveal it one comparison at a time. The search
         // index knows every text of a record, so where any field is withheld there is no search.
         let gives_away = |d: &SourceDescriptor| {
@@ -291,8 +305,12 @@ impl Atlas {
                 || f.text.is_some() && !viewer.reveals(&d.policy, EVERY_FIELD)
         };
         let wanted = |d: &SourceDescriptor| f.source_ids.is_empty() || f.source_ids.contains(&d.id);
-        let ids: Vec<String> = self.visible_sources(viewer).into_iter().filter(|d| wanted(d) && !gives_away(d)).map(|d| d.id).collect();
-        let basis = self.time_basis(f.as_of, &ids)?;
+        let sources: Vec<_> = self.visible_sources(viewer).into_iter().filter(|d| wanted(d) && !gives_away(d)).collect();
+        // A source that never has such records says nothing about the past of the others.
+        let can_have = |d: &&SourceDescriptor| f.kinds.is_empty() || d.kinds.iter().any(|k| f.kinds.contains(k));
+        let relevant: Vec<String> = sources.iter().filter(can_have).map(|d| d.id.clone()).collect();
+        let (basis, without_history) = self.time_basis(f.as_of, &relevant)?;
+        let ids = sources.into_iter().map(|d| d.id).collect();
         let to = if basis == TimeBasis::EventChronology { f.to.into_iter().chain(f.as_of).min() } else { f.to };
         let q = RecordQuery {
             kinds: f.kinds.clone(),
@@ -309,7 +327,7 @@ impl Atlas {
             limit: f.limit,
             cursor: f.cursor.clone(),
         };
-        Ok((q, basis))
+        Ok((q, basis, without_history))
     }
 
     fn view(&self, viewer: &Viewer, hit: RecordHit) -> Result<RecordView> {
@@ -324,11 +342,11 @@ impl Atlas {
     }
 
     pub fn records(&self, viewer: &Viewer, f: &RecordFilter) -> Result<RecordList> {
-        let (q, time_basis) = self.storage_query(viewer, f)?;
+        let (q, time_basis, without_history) = self.storage_query(viewer, f)?;
         let page = self.0.db.query_records(&q)?;
         let items = page.items.into_iter().map(|h| self.view(viewer, h)).collect::<Result<Vec<_>>>()?;
         let attribution = self.attribution(items.iter().map(|i| i.record.source_id.clone()));
-        Ok(RecordList { items, next: page.next, time_basis, attribution })
+        Ok(RecordList { items, next: page.next, time_basis, without_history, attribution })
     }
 
     pub fn count(&self, viewer: &Viewer, f: &RecordFilter) -> Result<u64> {
@@ -392,7 +410,7 @@ impl Atlas {
             min_value: q.min_value,
             ..Default::default()
         };
-        let time_basis = self.time_basis(q.at, &f.source_ids)?;
+        let (time_basis, _) = self.time_basis(q.at, &f.source_ids)?;
         let total = self.count(viewer, &f)?;
         let limit = q.limit.unwrap_or(MAX_FEATURES).clamp(1, MAX_FEATURES);
         let binned = total > limit as u64;
@@ -434,7 +452,7 @@ impl Atlas {
         if !viewer.reveals(&d.policy, "value") {
             return Err(AtlasError::Forbidden(format!("the values of {} are not shared", d.name)));
         }
-        let time_basis = self.time_basis(q.as_of, std::slice::from_ref(&series.source_id))?;
+        let (time_basis, _) = self.time_basis(q.as_of, std::slice::from_ref(&series.source_id))?;
         // Values from before the first recording can only be shown as they are known today.
         let q = match time_basis {
             TimeBasis::EventChronology => PointQuery { as_of: None, to: q.to.into_iter().chain(q.as_of).min(), ..q.clone() },
@@ -492,7 +510,7 @@ impl Atlas {
         let mut m = Map::new();
         m.insert("records".into(), json!(per_source));
         m.insert("bytes".into(), self.0.db.size_bytes().into());
-        m.insert("knowledge_since".into(), json!(self.0.db.knowledge_since(None)?));
+        m.insert("knowledge_since".into(), json!(self.0.db.knowledge_since()?));
         Ok(m)
     }
 }

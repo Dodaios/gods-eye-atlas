@@ -1,10 +1,11 @@
-import { Check, CircleOff, FileUp, Pencil, Plus, ScanEye, Trash2 } from "lucide-react";
+import { Check, CircleOff, FileUp, Library, Pencil, Plus, ScanEye, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import type { IntegrationPreview, IntegrationState, IntegrationView } from "../data/schema";
 import { integrations, useChange, useIntegrations, useMay } from "../data/work";
 import { useText } from "../i18n";
 import { readable } from "../panels/words";
 import { Button, Dialog, Empty, Facts, Field, Problem, Scroller } from "../ui";
+import { CatalogDialog } from "./Catalog";
 import { suggest } from "./suggest";
 import { FILE_SOURCE, WEB_SOURCE } from "./templates";
 
@@ -26,6 +27,7 @@ export function IntegrationsWorkspace() {
   const list = useIntegrations();
   const admin = useMay("Administer");
   const [editing, setEditing] = useState<string>();
+  const [catalog, setCatalog] = useState(false);
   if (!admin) return <Empty title={t("integrations.noRight")} />;
   return (
     <div className="page">
@@ -41,6 +43,9 @@ export function IntegrationsWorkspace() {
           <Button icon={<FileUp size={15} />} onClick={() => setEditing(JSON.stringify(FILE_SOURCE, null, 2))}>
             {t("integrations.file")}
           </Button>
+          <Button icon={<Library size={15} />} onClick={() => setCatalog(true)}>
+            {t("integrations.catalog")}
+          </Button>
         </div>
       </header>
       {list.error && <Problem error={list.error} retry={() => list.refetch()} />}
@@ -50,6 +55,15 @@ export function IntegrationsWorkspace() {
           <Integration key={i.id} view={i} onEdit={() => setEditing(JSON.stringify(i.manifest, null, 2))} />
         ))}
       </ul>
+      {catalog && (
+        <CatalogDialog
+          onClose={() => setCatalog(false)}
+          onChoose={(m) => {
+            setCatalog(false);
+            setEditing(m);
+          }}
+        />
+      )}
       {editing !== undefined && <Editor start={editing} onClose={() => setEditing(undefined)} />}
     </div>
   );

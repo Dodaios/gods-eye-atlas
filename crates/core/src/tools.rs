@@ -91,6 +91,7 @@ impl Registry {
         r.add("get_environmental_events", "Environmental events", "Natural events such as storms, wildfires and volcanoes, if such a source is connected.", environmental_events);
         r.add("list_satellite_scenes", "Satellite scenes", "Lists available satellite images with date, cloud cover and preview address.", satellite_scenes);
         r.add("compare_measurements", "Compare two records", "Calculates the difference between the same field of two stored records, for example `depth_km` of two earthquakes.", compare);
+        r.add("compare_airport_with_weather", "Airport and weather", "Delays and cancellations at Oslo airport as totals beside the model weather there, with what stands out. A coincidence, never a cause.", airport_weather);
         r.add("list_time_series", "Time series", "Stored time series (measurements and official forecasts): an overview, or with a place their ids.", list_series);
         r.add("analyze_time_series", "Analyse a time series", "Range, latest value and an assessment of the most recent change of one stored time series.", analyze_series);
         r.add("get_historical_events", "State at an earlier time", "Records as they were known at an earlier time. Says so if only the order of events can be shown.", historical);
@@ -641,26 +642,57 @@ fn water_level(a: &Atlas, v: &Viewer, q: StationArg) -> Result<ToolResult> {
     }
 }
 
+/// A predicted value as one line. A small model keeps apart what stands in one line; from nested
+/// objects it takes the number of another day.
+fn predicted(p: &Point, unit: &str) -> String {
+    let range = p.p10.zip(p.p90).map(|(lo, hi)| format!(", 80 % range {} to {} {unit}", tidy(lo), tidy(hi))).unwrap_or_default();
+    format!("{}: {} {unit}{range}", p.at.format("%Y-%m-%d %H:%M UTC"), tidy(p.value))
+}
+
 fn water_forecast(a: &Atlas, v: &Viewer, q: StationArg) -> Result<ToolResult> {
     let s = station(a, v, SeriesKind::Observation, &q.station)?;
     let f = a.forecast(v, &s.id, q.hours.unwrap_or(24), None)?;
-    let row = |p: &Point| json!({"time": p.at, "value": tidy(p.value), "p10": p.p10.map(tidy), "p90": p.p90.map(tidy)});
+    let lines = |points: &[Point], n: usize| thin(points, n).iter().map(|p| predicted(p, &s.unit)).collect::<Vec<_>>();
     let mut sources = series_source(a, &s, f.observed.points.last().map(|p| p.at));
+    let mut official = serde_json::Map::new();
     for o in &f.official {
-        sources.extend(series_source(a, &o.series, o.points.first().and_then(|p| p.issued)));
+        let issued = o.points.first().and_then(|p| p.issued);
+        sources.extend(series_source(a, &o.series, issued));
+        let title = o.series.title.clone().unwrap_or_else(|| "Forecast".into());
+        official.insert(
+            title,
+            json!({"issued": issued, "last_day": o.points.last().map(|p| predicted(p, &s.unit)), "values": lines(&o.points, 8)}),
+        );
     }
-    let official: Vec<_> = f
-        .official
-        .iter()
-        .map(|o| json!({"title": o.series.title, "issued": o.points.first().and_then(|p| p.issued), "values": thin(&o.points, 8).iter().map(row).collect::<Vec<_>>()}))
-        .collect();
-    let data = json!({
-        "station": s.place, "unit": s.unit,
-        "official_forecasts": official,
-        "local_statistical_forecast": f.local.as_ref().map(|l| json!({"model": l.model, "issued": l.issued, "mean_absolute_error": tidy(l.performance.overall.mae), "values": thin(&l.points, 8).iter().map(row).collect::<Vec<_>>()})),
-        "local_unavailable": f.local_unavailable,
-        "note": "The official forecast comes from the provider. The local one only continues past values and knows nothing about rain or snow."
-    });
+    let mut data = json!({"station": s.place, "latest_measured": f.observed.points.last().map(|p| format!("{}: {} {}", p.at.format("%Y-%m-%d %H:%M UTC"), tidy(p.value), s.unit))});
+    // Two predictions of the same thing invite a mix-up, so the own one is given only where it is
+    // the only one.
+    match &f.local {
+        _ if !official.is_empty() => {
+            data["official"] = official.into();
+            data["note"] = json!("Published by the provider. A separate statistical forecast is shown on the page Forecasts.");
+        }
+        Some(l) => {
+            data["statistical"] = json!({"method": l.model.description, "issued": l.issued, "mean_absolute_error": tidy(l.performance.overall.mae), "values": lines(&l.points, 8)});
+            data["note"] = json!(
+                "There is no official forecast for this station. This one only continues past values and knows nothing about rain or snow."
+            );
+        }
+        None => data["unavailable"] = json!(f.local_unavailable),
+    }
+    result(data, sources, false)
+}
+
+fn airport_weather(a: &Atlas, v: &Viewer, _: Nothing) -> Result<ToolResult> {
+    let f = RecordFilter { kinds: vec!["airport_activity".into()], limit: Some(1), ..Default::default() };
+    let Some(r) = a.records(v, &f)?.items.into_iter().next() else {
+        return result(json!({"available": false, "note": "No airport is connected."}), vec![], false);
+    };
+    let w = a.weather_beside(v, &r.record.id)?;
+    let mut sources = vec![source_ref(a, &r)];
+    sources.extend(weather_source(a, &w.weather));
+    let mut data = serde_json::to_value(w).map_err(|e| AtlasError::Internal(e.to_string()))?;
+    data["note"] = json!("Same place and time only. Whether the weather is the reason was not examined. The weather comes from a model.");
     result(data, sources, false)
 }
 
@@ -730,6 +762,13 @@ fn compare(a: &Atlas, v: &Viewer, q: CompareArg) -> Result<ToolResult> {
     result(serde_json::to_value(c).map_err(|e| AtlasError::Internal(e.to_string()))?, sources, false)
 }
 
+/// Each source once, however many series it has.
+fn one_each(mut all: Vec<SourceRef>) -> Vec<SourceRef> {
+    let mut seen = BTreeSet::new();
+    all.retain(|s| seen.insert(s.source_id.clone()));
+    all
+}
+
 fn list_series(a: &Atlas, v: &Viewer, q: PlaceFilterArg) -> Result<ToolResult> {
     let all = a.list_series(v)?;
     if let Some(place) = q.place {
@@ -740,7 +779,8 @@ fn list_series(a: &Atlas, v: &Viewer, q: PlaceFilterArg) -> Result<ToolResult> {
             .take(30)
             .map(|s| json!({"id": s.id, "place": s.place, "metric": s.metric, "unit": s.unit, "kind": s.kind}))
             .collect();
-        return result(json!({ "series": rows }), vec![], hits.len() > 30);
+        let sources = hits.iter().take(30).flat_map(|s| series_source(a, s, None)).collect();
+        return result(json!({ "series": rows }), one_each(sources), hits.len() > 30);
     }
     // Ids are long, so the overview has only names.
     let mut groups = BTreeMap::<(String, String), Vec<&str>>::new();
@@ -750,7 +790,11 @@ fn list_series(a: &Atlas, v: &Viewer, q: PlaceFilterArg) -> Result<ToolResult> {
     }
     let rows: Vec<_> =
         groups.into_iter().map(|((metric, kind), places)| json!({"metric": metric, "kind": kind, "places": places})).collect();
-    result(json!({"available": rows, "note": "Name a place to get the ids of its series."}), vec![], all.len() > 200)
+    result(
+        json!({"available": rows, "note": "Name a place to get the ids of its series."}),
+        one_each(all.iter().take(200).flat_map(|s| series_source(a, s, None)).collect()),
+        all.len() > 200,
+    )
 }
 
 fn analyze_series(a: &Atlas, v: &Viewer, q: SeriesArg) -> Result<ToolResult> {
@@ -781,7 +825,7 @@ fn historical(a: &Atlas, v: &Viewer, q: HistoryArg) -> Result<ToolResult> {
     let f = RecordFilter {
         kinds: q.kinds,
         as_of: Some(q.as_of),
-        from: q.hours.map(|h| q.as_of - Duration::hours(i64::from(h))),
+        from: q.hours.map(|h| crate::read::hours_before(q.as_of, i64::from(h))).transpose()?,
         to: q.hours.map(|_| q.as_of),
         limit: Some(limit),
         ..Default::default()
@@ -795,7 +839,7 @@ fn historical(a: &Atlas, v: &Viewer, q: HistoryArg) -> Result<ToolResult> {
     };
     let sources = list.items.iter().map(|r| source_ref(a, r)).collect();
     result(
-        json!({"as_of": q.as_of, "basis": list.time_basis, "note": note, "records": list.items.iter().map(compact).collect::<Vec<_>>()}),
+        json!({"as_of": q.as_of, "basis": list.time_basis, "note": note, "not_connected_yet": list.without_history, "records": list.items.iter().map(compact).collect::<Vec<_>>()}),
         sources,
         list.next.is_some(),
     )

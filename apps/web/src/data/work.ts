@@ -6,6 +6,7 @@ import type {
   BoardPatch,
   BoardView,
   ExportFormat,
+  LoadLimits,
   Meta,
   MissionDraft,
   NewApiKey,
@@ -48,12 +49,16 @@ export const boards = {
     ok(client.POST("/api/v1/boards/{id}/comparisons", { ...path({ id }), body: { left, right, field } })),
   pinAnswer: (id: string, answer_id: string, x: number, y: number) =>
     ok(client.POST("/api/v1/boards/{id}/answers", { ...path({ id }), body: { answer_id, x, y } })),
+  noteWeather: (id: string, record_id: string, x: number, y: number) =>
+    ok(client.POST("/api/v1/boards/{id}/weather-hypotheses", { ...path({ id }), body: { record_id, x, y } })),
   exportAddress: (id: string, format: ExportFormat) => `/api/v1/boards/${encodeURIComponent(id)}/export?format=${format}`,
 };
 
 export const useBoards = () => useQuery({ queryKey: ["boards"], queryFn: boards.list });
 export const useBoard = (id: string | undefined) =>
   useQuery({ queryKey: ["board", id], queryFn: () => boards.get(id as string), enabled: Boolean(id) });
+
+export const weatherBeside = (id: string) => ok(client.GET("/api/v1/records/{id}/weather", path({ id })));
 
 export const missions = {
   list: () => ok(client.GET("/api/v1/missions")),
@@ -81,6 +86,9 @@ export const sources = {
 
 export const integrations = {
   list: () => ok(client.GET("/api/v1/integrations")),
+  search: ({ address, words }: { address: string; words: string }) =>
+    ok(client.POST("/api/v1/catalog/search", { body: { address, words } })),
+  fileText: (url: string) => ok(client.POST("/api/v1/catalog/file", { body: { url } })),
   save: (manifest: unknown) => ok(client.PUT("/api/v1/integrations", { body: { manifest } })),
   preview: (manifest: unknown, sample?: string) =>
     ok(client.POST("/api/v1/integrations/preview", { body: { manifest, sample } })),
@@ -105,8 +113,13 @@ export const settings = {
   get: () => ok(client.GET("/api/v1/settings")),
   offline: (offline: boolean) => ok(client.PUT("/api/v1/settings/network", { body: { offline } })),
   research: (body: ResearchSettings) => ok(client.PUT("/api/v1/settings/research", { body })),
+  load: (body: LoadLimits) => ok(client.PUT("/api/v1/settings/load", { body })),
   backup: () => ok(client.POST("/api/v1/backups")),
 };
+
+/** How busy the computer is; asked again while the page is open. */
+export const useLoad = () =>
+  useQuery({ queryKey: ["load"], queryFn: () => ok(client.GET("/api/v1/load")), refetchInterval: 15_000 });
 
 export const access = {
   keys: () => ok(client.GET("/api/v1/keys")),

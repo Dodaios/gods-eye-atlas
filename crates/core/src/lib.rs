@@ -7,11 +7,13 @@
 mod access;
 mod ai;
 mod boards;
+mod catalog;
 mod export;
 mod forecasts;
 mod imagery;
 mod integrations;
 mod journal;
+mod load;
 mod maintenance;
 mod missions;
 pub mod places;
@@ -21,14 +23,17 @@ mod research;
 mod secrets;
 mod sources;
 mod tools;
+mod transport;
 
 pub use access::{Caller, Issued, NewApiKey, NewUser, Permission};
 pub use ai::{AiSettings, Answer, Ask, ProviderKind, ProviderSettings, ProviderStatus};
 pub use boards::{BoardPatch, BoardView, Comparison, ExportFormat, NodeView};
+pub use catalog::{CatalogDataset, CatalogFile, CatalogPage};
 pub use export::RecordFormat;
 pub use forecasts::{ForecastView, OfficialForecastView};
 pub use integrations::{ImportReport, IntegrationPreview, IntegrationView};
 pub use journal::ActivityFilter;
+pub use load::{Load, LoadLimits, LoadProbe, LoadView, Pressure, SystemLoad};
 pub use missions::{MissionDraft, MissionView};
 pub use publish::PublishReport;
 pub use read::*;
@@ -36,6 +41,7 @@ pub use research::ResearchSettings;
 pub use secrets::{EnvSecrets, MemorySecrets, SecretStore};
 pub use sources::{RefreshReport, SourceView, builtin_connectors};
 pub use tools::{ToolInfo, ToolResult};
+pub use transport::WeatherBeside;
 
 pub use atlas_ai as models;
 pub use atlas_connector::{Connector, NetworkPolicy};
@@ -132,6 +138,7 @@ pub struct Options {
     pub clock: Arc<dyn Clock>,
     pub secrets: Arc<dyn SecretStore>,
     pub connectors: Vec<Arc<dyn Connector>>,
+    pub load: Arc<dyn LoadProbe>,
 }
 
 impl Options {
@@ -142,6 +149,7 @@ impl Options {
             clock: Arc::new(SystemClock),
             secrets: Arc::new(EnvSecrets),
             connectors: builtin_connectors(),
+            load: Arc::new(SystemLoad::default()),
         }
     }
 }
@@ -153,13 +161,18 @@ struct Inner {
     network: NetworkPolicy,
     clock: Arc<dyn Clock>,
     secrets: Arc<dyn SecretStore>,
+    load: Arc<dyn LoadProbe>,
+    /// The latest state of the computer that was written to the journal.
+    pressure: Mutex<Pressure>,
+    /// Held while the network switch is read or written, so that no older state is taken over.
+    switching: Mutex<()>,
     sources: RwLock<BTreeMap<String, Arc<SourceEntry>>>,
     journal: broadcast::Sender<Activity>,
     tools: tools::Registry,
     /// Cancels the model or download a mission is waiting for.
     running: Mutex<BTreeMap<String, atlas_ai::CancellationToken>>,
-    /// The latest answers of models, each with the name of who asked.
-    answers: Mutex<std::collections::VecDeque<(String, Answer)>>,
+    /// The latest answers of models, each with who asked.
+    answers: Mutex<std::collections::VecDeque<(Option<atlas_domain::Owner>, Answer)>>,
     /// Held while this process looks after the installation; see [`Atlas::is_keeper`].
     lock: OnceLock<std::fs::File>,
     last_maintenance: Mutex<Option<Timestamp>>,
@@ -183,6 +196,9 @@ impl Atlas {
             network: NetworkPolicy::new(offline),
             clock: options.clock,
             secrets: options.secrets,
+            load: options.load,
+            pressure: Mutex::new(Pressure::None),
+            switching: Mutex::default(),
             sources: RwLock::default(),
             journal: broadcast::channel(1024).0,
             tools: tools::Registry::new(),
@@ -250,8 +266,10 @@ impl Atlas {
         if !offline && self.0.force_offline {
             return Err(AtlasError::Forbidden("this installation was started without network use".into()));
         }
+        let turn = self.0.switching.lock().expect("network lock");
         self.0.db.set_setting("offline", &offline)?;
         self.0.network.set_offline(offline);
+        drop(turn);
         let text = if offline { "Network use switched off" } else { "Network use switched on" };
         self.log_system(actor, "network", text);
         Ok(())
@@ -260,10 +278,12 @@ impl Atlas {
     /// Takes over what was decided in another program on the same installation: whether the network
     /// may be used, and which integrations are approved.
     pub fn catch_up(&self) -> Result<()> {
+        let turn = self.0.switching.lock().expect("network lock");
         let offline = self.0.force_offline || self.0.db.setting::<bool>("offline")?.unwrap_or(false);
         if offline != self.0.network.is_offline() {
             self.0.network.set_offline(offline);
         }
+        drop(turn);
         self.sync_integrations()
     }
 

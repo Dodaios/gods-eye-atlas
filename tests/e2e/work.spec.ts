@@ -77,6 +77,72 @@ const stored = async (lab: Lab) => {
   return response.ok ? ((await response.json()) as { items: unknown[] }).items.length : 0;
 };
 
+test("a dataset of a catalogue is connected without the column that must stay private", async ({ page, lab }) => {
+  await page.goto(`${lab.url}/#/integrations`);
+  await page.getByRole("button", { name: "Data catalogue" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Address of the portal").fill(`${lab.providers}/catalog`);
+  await dialog.getByLabel("Search for").fill("road");
+  await dialog.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(dialog.getByText("2 datasets, the first 2 are shown")).toBeVisible();
+  const old = dialog.getByRole("listitem").filter({ hasText: "Old road plans" });
+  await expect(old).toContainText("No licence stated");
+  await expect(old.getByRole("button")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Use Works (CSV)" }).click();
+
+  const code = page.getByRole("dialog").getByLabel("Description (JSON)");
+  const manifest = JSON.parse(await code.inputValue());
+  expect(manifest.license).toMatchObject({ name: "CC BY 4.0", attribution: "City of Lab" });
+  expect(manifest.policy).toMatchObject({ classification: "private", public_web: false });
+  // The operator decides what is kept: the contact is nobody's business.
+  delete manifest.mapping.attributes.contact;
+  await code.fill(JSON.stringify(manifest, null, 2));
+  await page.getByRole("dialog").getByRole("button", { name: "Preview" }).click();
+  await expect(page.getByText("2 entries understood, 0 left out")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Save as draft" }).click();
+  const row = page.locator(".integration").filter({ hasText: "Road works" });
+  await row.getByRole("button", { name: "Review and approve" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
+  await expect(row.getByText("Active", { exact: true })).toBeVisible();
+  await fetch(`${lab.url}/api/v1/sources/${manifest.id}/refresh`, { method: "POST" });
+
+  await page.goto(`${lab.url}/#/map`);
+  await mapReady(page);
+  // The list shows the newest entries first, and other layers have many that are newer.
+  for (const layer of ["Water levels", "Earthquakes", "UV index"])
+    await page.getByRole("switch", { name: layer, exact: true }).click();
+  await page.getByRole("complementary", { name: "In view" }).getByText("Bridge closed").click();
+  await expect(page.getByRole("heading", { name: "Bridge closed" })).toBeVisible();
+  await expect(page.getByText("office@example.org")).toHaveCount(0);
+  const kept = await (await fetch(`${lab.url}/api/v1/records?source_ids=${manifest.id}`)).text();
+  expect(kept).toContain("Bridge closed");
+  expect(kept).not.toContain("office@example.org");
+});
+
+test("limits for background work are explained and kept", async ({ page, lab, watch }) => {
+  // One of the values below is refused on purpose.
+  watch.allow(/400 .*\/settings\/load/);
+  const total = (await (await fetch(`${lab.url}/api/v1/load`)).json()).now.total_memory_mb as number;
+  await page.goto(`${lab.url}/#/settings`);
+  const memory = page.getByLabel("Wait below this much free memory (MB)");
+  const save = page.locator("form").filter({ has: memory }).getByRole("button", { name: "Save" });
+  await memory.fill(String(total + 1000));
+  await save.click();
+  await expect(page.getByText(`this computer has only ${total} MB of memory`)).toBeVisible();
+  // More than can be free, so missions have to wait from now on.
+  await memory.fill(String(total - 1));
+  await save.click();
+  await page.goto(`${lab.url}/#/agents/missions`);
+  await expect(page.getByText("so missions wait", { exact: false })).toBeVisible();
+  await fetch(`${lab.url}/api/v1/settings/load`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ min_free_memory_mb: 0, max_cpu_percent: 100 }),
+  });
+  await page.reload();
+  await expect(page.getByText("so missions wait", { exact: false })).toHaveCount(0);
+});
+
 test("a key works within its rights only, and not a moment longer", async ({ page, lab }) => {
   page.on("dialog", (d) => d.accept());
   await page.goto(`${lab.url}/#/settings`);

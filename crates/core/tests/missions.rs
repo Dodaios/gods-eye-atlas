@@ -121,7 +121,7 @@ async fn unchanged_data_costs_no_thought() {
     assert_eq!(v.mission.cycle, 6);
     let of = |c: u32| v.steps.iter().filter(|s| s.cycle == c).map(|s| s.key.as_str()).collect::<Vec<_>>();
     assert_eq!(of(6), ["report", "collect", "plan"]);
-    assert_eq!(of(1).len(), 11);
+    assert_eq!(of(1).len(), 12);
 }
 
 #[tokio::test]

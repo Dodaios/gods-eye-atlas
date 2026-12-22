@@ -229,6 +229,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/boards/{id}/weather-hypotheses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Note that weather could play a part in the delays of an airport */
+        post: operations["postBoardsWeatherHypotheses"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalog/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The contents of a file of a catalogue, without storing it */
+        post: operations["postCatalogFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalog/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look for datasets in an open-data catalogue */
+        post: operations["postCatalogSearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/comparisons": {
         parameters: {
             query?: never;
@@ -520,6 +571,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How busy the computer is, and whether missions wait */
+        get: operations["getLoad"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/meta": {
         parameters: {
             query?: never;
@@ -743,6 +811,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/records/{id}/weather": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Weather beside the totals of an airport */
+        get: operations["getRecordsWeather"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/series": {
         parameters: {
             query?: never;
@@ -822,6 +907,23 @@ export interface paths {
         /** Network use, reference search and storage */
         get: operations["getSettings"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Limits for background work */
+        put: operations["putSettingsLoad"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1408,6 +1510,35 @@ export interface components {
             /** @description Errors in the earlier window, on which the choice between models is based. */
             validation?: components["schemas"]["Scores"] | null;
         };
+        CatalogAddress: {
+            url: string;
+        };
+        CatalogDataset: {
+            description: string;
+            files: components["schemas"]["CatalogFile"][];
+            id: string;
+            /** @description As the catalogue states it. Missing means that the use is not allowed by anything written. */
+            license?: string | null;
+            license_url?: string | null;
+            publisher?: string | null;
+            title: string;
+        };
+        CatalogFile: {
+            /** @description `geojson`, `json` or `csv`; other files are left out. */
+            format: string;
+            name: string;
+            url: string;
+        };
+        CatalogPage: {
+            datasets: components["schemas"]["CatalogDataset"][];
+            /** Format: uint64 */
+            total: number;
+        };
+        CatalogSearch: {
+            /** @description Address of a catalogue that runs CKAN, without `/api`. */
+            address: string;
+            words: string;
+        };
         /** @description The most recent change compared with earlier changes over the same length of time. */
         Change: {
             /** Format: date-time */
@@ -1480,6 +1611,9 @@ export interface components {
              */
             time_apart_secs: number;
             unit?: string | null;
+        };
+        Contents: {
+            text: string;
         };
         Coverage: {
             /** @description Where the source can report at all. Outside it, absence of data means "no coverage". */
@@ -1823,6 +1957,33 @@ export interface components {
         };
         /** @enum {string} */
         Lifecycle: "FOUNDATION" | "PILOT" | "READY" | "EXPANSION" | "REQUIRES_REVIEW" | "REQUIRES_CREDENTIALS" | "LINK_ONLY" | "DISABLED";
+        Load: {
+            /** Format: float */
+            cpu_percent: number;
+            /** Format: uint64 */
+            free_memory_mb: number;
+            /** Format: uint64 */
+            total_memory_mb: number;
+        };
+        LoadLimits: {
+            /**
+             * Format: uint8
+             * @description Missions run one after another while the processor is busier than this.
+             * @default 85
+             */
+            max_cpu_percent?: number;
+            /**
+             * Format: uint64
+             * @description Missions and their models wait while less memory than this is free.
+             * @default 500
+             */
+            min_free_memory_mb?: number;
+        };
+        LoadView: {
+            limits: components["schemas"]["LoadLimits"];
+            now?: components["schemas"]["Load"] | null;
+            pressure: components["schemas"]["Pressure"];
+        };
         /** @description A forecast computed on this machine from past values alone. It is not an official forecast. */
         LocalForecast: {
             candidates: components["schemas"]["Candidate"][];
@@ -2098,6 +2259,8 @@ export interface components {
         MissionView: {
             findings: components["schemas"]["Finding"][];
             mission: components["schemas"]["Mission"];
+            /** @description It is the reader's own mission, but its results repeat a source they may not see any more. */
+            not_shared?: boolean;
             /** @description Newest first. */
             steps: components["schemas"]["MissionStep"][];
         };
@@ -2300,6 +2463,7 @@ export interface components {
         Preferences: {
             [key: string]: unknown;
         };
+        Pressure: "none" | "busy" | "low_memory";
         PreviewRequest: {
             manifest: unknown;
             /** @description A document to try the mapping on. Without it, the address in the manifest is asked. */
@@ -2423,6 +2587,8 @@ export interface components {
             /** @description Pass as `cursor` to continue; `null` at the end. */
             next?: string | null;
             time_basis: components["schemas"]["TimeBasis"];
+            /** @description Sources that were connected only after the requested time, so their entries are missing. */
+            without_history?: string[];
         };
         RecordStatus: "active" | "withdrawn";
         /** @description One publicly reported fact with its place, time, value, unit and origin. */
@@ -2819,6 +2985,30 @@ export interface components {
             /** Format: double */
             water_fraction_b: number;
         };
+        WeatherBeside: {
+            /** Format: date-time */
+            at: string;
+            /** Format: double */
+            cancelled_percent: number;
+            /**
+             * Format: double
+             * @description Percent of the published flights that are 15 minutes late or more.
+             */
+            delayed_percent: number;
+            /** Format: double */
+            flights: number;
+            /** @description What stands out, as keys: `strong_wind`, `freezing_precipitation`, `more_delays`. */
+            notable: string[];
+            place: string;
+            record_id: string;
+            /**
+             * Format: double
+             * @description The middle of the last seven days. Missing until a full day is known.
+             */
+            usual_delayed_percent?: number | null;
+            /** @description Model values at the airport, not measurements. */
+            weather: components["schemas"]["WeatherValue"][];
+        };
         WeatherValue: {
             /** Format: date-time */
             issued: string;
@@ -2862,11 +3052,17 @@ export type BoardText = components['schemas']['BoardText'];
 export type BoardView = components['schemas']['BoardView'];
 export type BudgetUsed = components['schemas']['BudgetUsed'];
 export type Candidate = components['schemas']['Candidate'];
+export type CatalogAddress = components['schemas']['CatalogAddress'];
+export type CatalogDataset = components['schemas']['CatalogDataset'];
+export type CatalogFile = components['schemas']['CatalogFile'];
+export type CatalogPage = components['schemas']['CatalogPage'];
+export type CatalogSearch = components['schemas']['CatalogSearch'];
 export type Change = components['schemas']['Change'];
 export type ChangeClass = components['schemas']['ChangeClass'];
 export type ClassRaster = components['schemas']['ClassRaster'];
 export type Classification = components['schemas']['Classification'];
 export type Comparison = components['schemas']['Comparison'];
+export type Contents = components['schemas']['Contents'];
 export type Coverage = components['schemas']['Coverage'];
 export type DataPolicy = components['schemas']['DataPolicy'];
 export type Deleted = components['schemas']['Deleted'];
@@ -2895,6 +3091,9 @@ export type LayerStyle = components['schemas']['LayerStyle'];
 export type LayerView = components['schemas']['LayerView'];
 export type License = components['schemas']['License'];
 export type Lifecycle = components['schemas']['Lifecycle'];
+export type Load = components['schemas']['Load'];
+export type LoadLimits = components['schemas']['LoadLimits'];
+export type LoadView = components['schemas']['LoadView'];
 export type LocalForecast = components['schemas']['LocalForecast'];
 export type Manifest = components['schemas']['Manifest'];
 export type Meta = components['schemas']['Meta'];
@@ -2923,6 +3122,7 @@ export type PinAnswer = components['schemas']['PinAnswer'];
 export type Place = components['schemas']['Place'];
 export type Point = components['schemas']['Point'];
 export type Preferences = components['schemas']['Preferences'];
+export type Pressure = components['schemas']['Pressure'];
 export type PreviewRequest = components['schemas']['PreviewRequest'];
 export type Problem = components['schemas']['Problem'];
 export type Processing = components['schemas']['Processing'];
@@ -2965,6 +3165,7 @@ export type User = components['schemas']['User'];
 export type Verdict = components['schemas']['Verdict'];
 export type Verification = components['schemas']['Verification'];
 export type WaterView = components['schemas']['WaterView'];
+export type WeatherBeside = components['schemas']['WeatherBeside'];
 export type WeatherValue = components['schemas']['WeatherValue'];
 export type Who = components['schemas']['Who'];
 export type $defs = Record<string, never>;
@@ -3515,6 +3716,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BoardNode"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    postBoardsWeatherHypotheses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Pin"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardNode"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    postCatalogFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogAddress"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Contents"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    postCatalogSearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogSearch"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogPage"];
                 };
             };
             /** @description Error */
@@ -4152,6 +4454,35 @@ export interface operations {
             };
         };
     };
+    getLoad: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoadView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getMeta: {
         parameters: {
             query?: never;
@@ -4629,6 +4960,37 @@ export interface operations {
             };
         };
     };
+    getRecordsWeather: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeatherBeside"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getSeries: {
         parameters: {
             query?: never;
@@ -4809,6 +5171,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Settings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    putSettingsLoad: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoadLimits"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoadLimits"];
                 };
             };
             /** @description Error */

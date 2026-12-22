@@ -269,8 +269,20 @@ async fn strangers_cannot_fill_the_memory_or_lock_people_out() {
     let n = tokio::time::timeout(Duration::from_secs(5), c.read(&mut answer)).await.expect("an answer without a body").unwrap();
     assert!(String::from_utf8_lossy(&answer[..n]).starts_with("HTTP/1.1 401"));
 
+    // Without a proxy nobody may say where they come from.
+    for i in 0..6 {
+        let guess =
+            s.post("/api/v1/session", json!({"name": "vera", "password": "wrong"})).header("x-forwarded-for", format!("203.0.113.{i}"));
+        assert_eq!(status(guess).await, 403);
+    }
+    let guess = s.post("/api/v1/session", json!({"name": "vera", "password": "wrong"})).header("x-forwarded-for", "203.0.113.99");
+    assert_eq!(status(guess).await, 503);
+
+    // Behind a proxy with HTTPS its last entry counts.
+    let s = Site::start(|_| atlas_api::Mode::SelfHosted { public_url: "https://atlas.example.org".into() }).await.with_people();
     let attempt = |name: &str, password: &str, from: &str| {
-        s.post("/api/v1/session", json!({"name": name, "password": password})).header("x-forwarded-for", from)
+        let r = s.post("/api/v1/session", json!({"name": name, "password": password}));
+        r.header("host", "atlas.example.org").header("x-forwarded-for", from)
     };
     assert_eq!(status(attempt(&"n".repeat(1_000_000), "x", "198.51.100.1")).await, 403);
     let mut last = reqwest::StatusCode::OK;
@@ -281,6 +293,77 @@ async fn strangers_cannot_fill_the_memory_or_lock_people_out() {
     assert_eq!(status(attempt("ada", "correct horse battery", "203.0.113.9")).await, 200, "but not for the person elsewhere");
     // The visitor cannot choose what is counted: the proxy adds the last entry.
     assert_eq!(status(attempt("ada", "correct horse battery", "203.0.113.77, 198.51.100.1")).await, 503);
+
+    // One connection has 2^64 addresses, and many connections together are still slowed down.
+    let mut slowed = 0;
+    for i in 0..12 {
+        slowed += u32::from(status(attempt("ana", "wrong", &format!("2001:db8:1:1::{i:x}"))).await == 503);
+    }
+    assert_eq!(slowed, 6);
+    for i in 0..70 {
+        last = status(attempt("ada", "wrong", &format!("2001:db8:2:{i:x}::1"))).await;
+    }
+    assert_eq!(last, 503);
+    assert_eq!(status(attempt("ada", "correct horse battery", "203.0.113.9")).await, 200, "where ada signed in before, ada still can");
+}
+
+#[tokio::test]
+async fn a_mission_stays_in_the_hands_of_whoever_started_it() {
+    let s = site().await;
+    let (ada, ana) = (s.sign_in("ada").await, s.sign_in("ana").await);
+    let draft = json!({"title": "M", "series_id": "team:kaub:level", "duration_hours": 2});
+    let m = body(s.post("/api/v1/missions", draft).header("cookie", &ana)).await["id"].as_str().unwrap().to_owned();
+    s.atlas.tick().await;
+    // Its source is taken away, as if an integration was switched off.
+    s.atlas.db().update_mission(&m, |m| m.read_from.push("gone".into())).unwrap();
+    let own = body(s.get(&format!("/api/v1/missions/{m}")).header("cookie", &ana)).await;
+    assert_eq!((own["not_shared"].as_bool(), own["findings"].clone(), own["steps"].clone()), (Some(true), json!([]), json!([])));
+    assert!(!own.to_string().contains("1007") && own["mission"]["title"] == "M");
+    assert_eq!(body(s.get("/api/v1/missions").header("cookie", &ana)).await.as_array().unwrap().len(), 1);
+    let (_, key) = s.key(&["missions:read", "missions:write"], &["team"]).await;
+    assert_eq!(status(s.post(&format!("/api/v1/missions/{m}/cancel"), json!({})).bearer_auth(&key)).await, 403, "nobody else's");
+    assert_eq!(status(s.post(&format!("/api/v1/missions/{m}/pause"), json!({})).header("cookie", &ana)).await, 200);
+    assert_eq!(status(s.post(&format!("/api/v1/missions/{m}/cancel"), json!({})).header("cookie", &ana)).await, 200);
+
+    // The successor of a key goes on with what the key began.
+    let (id, key) = s.key(&["missions:write", "data:read", "missions:read"], &["open"]).await;
+    let draft = json!({"title": "K", "series_id": "open:kaub:level", "duration_hours": 2});
+    let m = body(s.post("/api/v1/missions", draft).bearer_auth(&key)).await["id"].as_str().unwrap().to_owned();
+    let next = body(s.post(&format!("/api/v1/keys/{id}/rotate"), json!({})).header("cookie", &ada)).await;
+    assert_eq!(status(s.get("/api/v1/missions").bearer_auth(&key)).await, 401);
+    s.atlas.tick().await;
+    let after = body(s.get(&format!("/api/v1/missions/{m}")).bearer_auth(next["secret"].as_str().unwrap())).await;
+    assert_eq!((after["mission"]["state"].as_str(), after["mission"]["cycle"].as_u64()), (Some("WAITING"), Some(1)), "{after}");
+    assert_eq!(status(s.post(&format!("/api/v1/keys/{id}/rotate"), json!({})).header("cookie", &ada)).await, 409, "only once");
+}
+
+#[tokio::test]
+async fn a_withheld_field_does_not_leave_through_the_journal() {
+    // Outside the house only what was approved is known; inside everybody may know the depth.
+    let shares_values = |d: &mut SourceDescriptor| {
+        let approved = Some(vec!["value".into(), "title".into()]);
+        d.policy = DataPolicy { classification: Classification::Shared, approved_fields: approved, ..DataPolicy::open(None) };
+    };
+    let s2 = Site::with(vec![two("depth", shares_values)], hosted_at).await.with_people();
+    let ada = s2.sign_in("ada").await;
+    let b = body(s2.post("/api/v1/boards", json!({"title": "B"})).header("cookie", &ada)).await["id"].as_str().unwrap().to_owned();
+    let mut cards = vec![];
+    for r in ["r1", "r2"] {
+        let pin = json!({"record_id": format!("depth:{r}"), "x": 0.0, "y": 0.0});
+        cards.push(body(s2.post(&format!("/api/v1/boards/{b}/records"), pin).header("cookie", &ada)).await["id"].clone());
+    }
+    let compare = json!({"left": cards[0], "right": cards[1], "field": "depth_km"});
+    body(s2.post(&format!("/api/v1/boards/{b}/comparisons"), compare).header("cookie", &ada)).await;
+    let ana = s2.sign_in("ana").await;
+    let (_, key) = s2.key(&["data:read", "boards:read"], &["depth"]).await;
+    for (who, r) in [
+        ("ada", s2.get("/api/v1/activity?limit=500").header("cookie", &ada)),
+        ("key", s2.get("/api/v1/activity?limit=500").bearer_auth(&key)),
+        ("ana", s2.get("/api/v1/activity?limit=500").header("cookie", &ana)),
+    ] {
+        let text = r.send().await.unwrap().text().await.unwrap();
+        assert_eq!(text.contains("100.7") || text.contains("101.4"), who != "key", "{who}: {text}");
+    }
 }
 
 #[tokio::test]

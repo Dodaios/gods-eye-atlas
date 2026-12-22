@@ -60,6 +60,8 @@ impl Provider {
             .route("/pegel/stations/{name}", get(station))
             .route("/avinor", get(flights))
             .route("/dwd/uvi.json", get(uv))
+            .route("/catalog/api/3/action/package_search", get(catalog))
+            .route("/catalog/works.csv", get(works))
             // A test breaks a provider with `/fault/usgs/down` or `/malformed` and repairs it with `/none`.
             .route("/fault/{provider}/{fault}", post(set_fault))
             .with_state(self)
@@ -72,6 +74,25 @@ impl Provider {
             None => Ok(body.into_response()),
         }
     }
+}
+
+/// An open-data catalogue with one dataset that can be used and one that cannot.
+async fn catalog(Query(q): Query<HashMap<String, String>>, headers: axum::http::HeaderMap) -> Json<Value> {
+    let host = headers.get("host").and_then(|h| h.to_str().ok()).unwrap_or_default();
+    let all = [
+        json!({"id": "works", "title": "Road works", "notes": "Current works in the invented city of Lab", "license_title": "CC BY 4.0",
+            "license_url": "https://creativecommons.org/licenses/by/4.0/", "organization": {"title": "City of Lab"},
+            "resources": [{"name": "Works", "format": "CSV", "url": format!("http://{host}/catalog/works.csv")},
+                {"name": "Plan", "format": "PDF", "url": "https://data.example.org/plan.pdf"}]}),
+        json!({"id": "old-plans", "title": "Old road plans", "resources": [{"name": "Plan", "format": "PDF", "url": "https://data.example.org/old.pdf"}]}),
+    ];
+    let words = q.get("q").map(|w| w.to_lowercase()).unwrap_or_default();
+    let found: Vec<_> = all.into_iter().filter(|d| d.to_string().to_lowercase().contains(&words)).collect();
+    Json(json!({"success": true, "result": {"count": found.len(), "results": found}}))
+}
+
+async fn works() -> &'static str {
+    "id,name,lon,lat,reported_at,contact\nw1,Bridge closed,7.77,50.08,2026-12-20,office@example.org\nw2,One lane only,7.60,50.36,2026-12-21,office@example.org\n"
 }
 
 async fn set_fault(State(p): State<Provider>, Path((provider, fault)): Path<(String, String)>) -> StatusCode {

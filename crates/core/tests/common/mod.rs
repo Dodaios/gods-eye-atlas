@@ -7,6 +7,19 @@ use atlas_core::*;
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 
+/// The load of the computer that runs the tests must not decide about their outcome.
+pub struct Computer(pub Mutex<Load>);
+
+impl LoadProbe for Computer {
+    fn load(&self) -> Option<Load> {
+        Some(*self.0.lock().unwrap())
+    }
+}
+
+pub fn calm() -> Arc<Computer> {
+    Arc::new(Computer(Mutex::new(Load { free_memory_mb: 8000, total_memory_mb: 16000, cpu_percent: 5.0 })))
+}
+
 pub type Answer = Box<dyn FnMut(Timestamp) -> Result<FetchOutcome, ConnectorError> + Send>;
 
 pub struct Fake {
@@ -76,7 +89,12 @@ pub struct Lab {
 }
 
 pub fn open(dir: TempDir, clock: Arc<SimClock>, connectors: Vec<Arc<dyn Connector>>) -> Lab {
-    let options = Options { clock: clock.clone(), connectors, secrets: Arc::new(MemorySecrets::default()), ..Options::new(dir.path()) };
+    open_on(calm(), dir, clock, connectors)
+}
+
+pub fn open_on(load: Arc<Computer>, dir: TempDir, clock: Arc<SimClock>, connectors: Vec<Arc<dyn Connector>>) -> Lab {
+    let options =
+        Options { clock: clock.clone(), connectors, secrets: Arc::new(MemorySecrets::default()), load, ..Options::new(dir.path()) };
     Lab { atlas: Atlas::open(options).unwrap(), dir, clock }
 }
 

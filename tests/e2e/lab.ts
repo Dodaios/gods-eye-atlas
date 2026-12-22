@@ -11,7 +11,8 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 /** A running installation with imitated providers. */
 export class Lab {
   url = "";
-  private providers = "";
+  /** Where the imitated providers answer. */
+  providers = "";
   private process?: ChildProcess;
   private constructor(
     private readonly dir: string,

@@ -157,9 +157,9 @@ impl Atlas {
     }
 
     /// The card as `viewer` may see it, or `None` if it repeats something they may not.
-    fn card_for(&self, viewer: &Viewer, node: &BoardNode) -> Option<BoardNode> {
+    pub(crate) fn card_for(&self, viewer: &Viewer, node: &BoardNode) -> Option<BoardNode> {
         // The operator keeps what was pinned, even after its source was removed.
-        if *viewer == Viewer::OPERATOR {
+        if viewer.is_operator() {
             return Some(node.clone());
         }
         let mut node = node.clone();
@@ -253,7 +253,18 @@ impl Atlas {
                 return Err(AtlasError::Invalid("a card cannot be connected to itself".into()));
             }
             let old = old_edges.get(&e.id);
-            let computed = matches!(e.status, EvidenceStatus::Computed | EvidenceStatus::Verified);
+            let given = |s: EvidenceStatus| matches!(s, EvidenceStatus::Computed | EvidenceStatus::Verified);
+            let computed = given(e.status);
+            if let Some(o) = old {
+                let hidden = |id: &String| old_nodes.get(id).is_some_and(|n| self.card_for(viewer, n).is_none());
+                // What the application stated stays as it was stated: with other ends or another
+                // reason it would be a new claim. And whoever may not see a card sends back a
+                // placeholder instead of the reason.
+                if computed && o.status == e.status || hidden(&o.from) || hidden(&o.to) {
+                    edges.push(o.clone());
+                    continue;
+                }
+            }
             // "Verified" and "computed" are given by the application, never claimed.
             if computed && old.is_none_or(|o| o.status != e.status) && !self.edge_is_computed(&e, &nodes, &old_nodes) {
                 return Err(AtlasError::Invalid("only the application can mark a connection as computed or verified".into()));
@@ -261,7 +272,8 @@ impl Atlas {
             edges.push(BoardEdge {
                 board_id: id.to_owned(),
                 justification: checked_text("the reason", &e.justification, 2000)?,
-                created_by: old.map_or_else(|| actor.to_owned(), |o| o.created_by.clone()),
+                // A statement of the application that somebody changed is theirs from now on.
+                created_by: old.filter(|o| !given(o.status)).map_or_else(|| actor.to_owned(), |o| o.created_by.clone()),
                 created_at: old.map_or(now, |o| o.created_at),
                 ..e
             });

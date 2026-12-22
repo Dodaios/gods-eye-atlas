@@ -30,6 +30,7 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

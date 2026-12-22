@@ -40,7 +40,10 @@ pub struct Manifest {
     pub aggregate: Option<Aggregate>,
     /// The document always lists everything there is. An entry that a newer one no longer has is
     /// taken off the map; its history stays. Totals per group always work like this.
-    #[serde(default)]
+    ///
+    /// Left out when it is not set: a field that is always written would change the digest of every
+    /// manifest that was approved before the field existed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub complete: bool,
     /// How numbers in texts are written. Without it, a number that could be read both ways, such as
     /// `1,234`, is refused.
@@ -240,6 +243,9 @@ impl Manifest {
         }
         if self.name.trim().is_empty() || self.kind.trim().is_empty() || self.license.attribution.trim().is_empty() {
             return problem("name, kind and license.attribution must not be empty");
+        }
+        if self.license.name.trim().is_empty() {
+            return problem("license.name is empty; find out what the provider allows and write it down");
         }
         if let Some(r) = &self.request {
             let host = self.host()?;

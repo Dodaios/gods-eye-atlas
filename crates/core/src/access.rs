@@ -65,7 +65,7 @@ impl Caller {
     }
 
     pub fn viewer(&self) -> Viewer {
-        match self {
+        let v = match self {
             Caller::Operator => Viewer::OPERATOR,
             Caller::User(u) if u.role == Role::Admin => Viewer::OPERATOR,
             Caller::User(_) => Viewer::new(Audience::Member),
@@ -76,7 +76,8 @@ impl Caller {
                 administration: k.scopes.contains(&Scope::Admin),
                 ..Viewer::new(Audience::ApiClient)
             },
-        }
+        };
+        Viewer { identity: Some(self.owner()), ..v }
     }
 
     pub fn may(&self, p: Permission) -> bool {
@@ -186,7 +187,10 @@ impl Atlas {
     fn issue(&self, mut k: ApiKey, operation: &str, actor: &str) -> Result<Issued<ApiKey>> {
         let secret = format!("atlas_{}", random_secret()?);
         k.prefix = secret[..12].to_owned();
-        self.0.db.create_api_key(&k, &digest(&secret))?;
+        match &k.rotated_from {
+            Some(old) if operation == "rotate_key" => self.0.db.rotate_api_key(old, &k, &digest(&secret), self.now())?,
+            _ => self.0.db.create_api_key(&k, &digest(&secret))?,
+        }
         self.log_system(actor, operation, &format!("API key “{}” ({}…) created", k.name, k.prefix));
         Ok(Issued { item: k, secret })
     }
@@ -197,7 +201,6 @@ impl Atlas {
         if old.revoked_at.is_some() {
             return Err(AtlasError::Conflict("a revoked key cannot be rotated".into()));
         }
-        self.revoke_api_key(id, actor)?;
         let now = self.now();
         let life = old.expires_at.map(|e| e - old.created_at);
         let next = ApiKey {
@@ -208,6 +211,7 @@ impl Atlas {
             rotated_from: Some(old.id.clone()),
             ..old
         };
+        // All at once: the old key ends, the new one begins, and its missions go on with it.
         self.issue(next, "rotate_key", actor)
     }
 

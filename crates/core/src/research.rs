@@ -30,8 +30,8 @@ pub struct Document {
 
 const MAX_EXCERPT: usize = 600;
 
-/// Text without markup. The result is shown and stored as text, never as HTML.
-fn plain(html: &str) -> String {
+/// Text without markup, at most `max` characters. The result is shown and stored as text, never as HTML.
+pub(crate) fn plain(html: &str, max: usize) -> String {
     let mut out = String::new();
     let mut inside = false;
     for c in html.chars() {
@@ -43,7 +43,7 @@ fn plain(html: &str) -> String {
         }
     }
     let out = out.replace("&quot;", "\"").replace("&#039;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
-    out.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_EXCERPT).collect()
+    out.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()
 }
 
 impl Atlas {
@@ -81,9 +81,9 @@ impl Atlas {
             let mut link = reqwest_url(&origin)?;
             link.path_segments_mut().ok()?.extend(["wiki", key]);
             Some(Document {
-                title: plain(p["title"].as_str()?),
+                title: plain(p["title"].as_str()?, MAX_EXCERPT),
                 url: link.into(),
-                excerpt: plain(p["excerpt"].as_str().unwrap_or_default()),
+                excerpt: plain(p["excerpt"].as_str().unwrap_or_default(), MAX_EXCERPT),
             })
         };
         Ok((pages.iter().filter_map(document).take(limit as usize).collect(), http.usage().snapshot().bytes))
@@ -110,6 +110,6 @@ mod tests {
 
     #[test]
     fn markup_becomes_plain_text() {
-        assert_eq!(plain("The <span class=\"x\">Rhine</span> &amp; <script>alert(1)</script>Main"), "The Rhine & alert(1)Main");
+        assert_eq!(plain("The <span class=\"x\">Rhine</span> &amp; <script>alert(1)</script>Main", 99), "The Rhine & alert(1)Main");
     }
 }

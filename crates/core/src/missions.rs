@@ -69,6 +69,9 @@ pub struct MissionView {
     /// Newest first.
     pub steps: Vec<MissionStep>,
     pub findings: Vec<Finding>,
+    /// It is the reader's own mission, but its results repeat a source they may not see any more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_shared: bool,
 }
 
 /// What a step came to.
@@ -99,19 +102,23 @@ impl From<atlas_storage::StorageError> for Halt {
 
 impl Atlas {
     pub fn missions(&self, viewer: &Viewer) -> Result<Vec<Mission>> {
-        Ok(self.0.db.missions()?.into_iter().filter(|m| self.may_see_mission(viewer, m)).collect())
+        let own = |m: Mission| if self.may_see_mission(viewer, &m) { Some(m) } else { owns(viewer, &m).then(|| without_results(m)) };
+        Ok(self.0.db.missions()?.into_iter().filter_map(own).collect())
     }
 
     /// The steps and findings of a mission repeat what it read, so whoever sees them has to have
     /// access to all of it.
     fn may_see_mission(&self, viewer: &Viewer, m: &Mission) -> bool {
-        *viewer == Viewer::OPERATOR || viewer.missions && m.read_from.iter().all(|s| self.may_see_field(viewer, s, EVERY_FIELD))
+        viewer.is_operator() || viewer.missions && m.read_from.iter().all(|s| self.may_see_field(viewer, s, EVERY_FIELD))
     }
 
     fn open_mission(&self, viewer: &Viewer, id: &str) -> Result<Mission> {
         let m = self.0.db.mission(id)?;
         if self.may_see_mission(viewer, &m) {
             Ok(m)
+        } else if owns(viewer, &m) {
+            // Whoever started it can always see how it stands, and stop it.
+            Ok(without_results(m))
         } else {
             Err(AtlasError::Forbidden("this mission used sources you have no access to".into()))
         }
@@ -154,12 +161,15 @@ impl Atlas {
 
     pub fn mission(&self, viewer: &Viewer, id: &str) -> Result<MissionView> {
         let mission = self.open_mission(viewer, id)?;
+        if !self.may_see_mission(viewer, &mission) {
+            return Ok(MissionView { mission, steps: vec![], findings: vec![], not_shared: true });
+        }
         let mut steps = self.0.db.steps(id)?;
         steps.reverse();
         steps.truncate(200);
         let mut findings = self.0.db.findings(id)?;
         findings.reverse();
-        Ok(MissionView { mission, steps, findings })
+        Ok(MissionView { mission, steps, findings, not_shared: false })
     }
 
     pub fn create_mission(&self, d: MissionDraft, caller: &Caller) -> Result<Mission> {
@@ -320,8 +330,15 @@ impl Atlas {
             Ok(d) => d,
             Err(e) => return tracing::error!("missions: {e}"),
         };
+        let Some(first) = due.iter().filter_map(|m| m.next_run_at).min() else { return };
+        let room = match self.room_for_missions(PARALLEL_MISSIONS, now - first) {
+            Ok(n) => n,
+            Err(e) => return tracing::error!("missions: {e}"),
+        };
+        // Whoever waits keeps the planned time and is asked again a moment later.
         use futures_util::StreamExt;
-        futures_util::stream::iter(due).for_each_concurrent(PARALLEL_MISSIONS, |m| self.run_mission(m)).await;
+        let take = if room == 0 { 0 } else { due.len() };
+        futures_util::stream::iter(due.into_iter().take(take)).for_each_concurrent(room.max(1), |m| self.run_mission(m)).await;
     }
 
     async fn run_mission(&self, m: Mission) {
@@ -335,14 +352,20 @@ impl Atlas {
             // A cycle that fails is reported and the next one tries again. Only the operator or the
             // end date ends a mission.
             Err(Halt::Failed(e)) => {
-                let next = self.now();
+                let now = self.now();
                 let blocked = self.0.db.update_mission(&id, |m| {
-                    m.state = MissionState::Blocked;
+                    let over = now >= m.ends_at;
+                    m.state = if over { MissionState::Failed } else { MissionState::Blocked };
                     m.state_reason = Some(e.to_string());
-                    m.next_run_at = Some(next_slot(m, next));
+                    m.next_run_at = (!over).then(|| next_slot(m, now));
                 });
                 if let Ok(m) = blocked {
-                    self.log_mission(&m, "orchestrator", "blocked", format!("“{}” cannot continue: {e}", m.title));
+                    let (operation, how) = if m.state == MissionState::Failed {
+                        ("failed", "ended without its last cycle")
+                    } else {
+                        ("blocked", "cannot continue")
+                    };
+                    self.log_mission(&m, "orchestrator", operation, format!("“{}” {how}: {e}", m.title));
                 }
             }
         }
@@ -482,8 +505,11 @@ impl Atlas {
             .step(&m, "forecast", "forecast", "Compared forecasts with measurements", async { self.assess_forecast(&m, &viewer) })
             .await?;
         let image = self.step(&m, "image", "image", "Compared satellite scenes", self.assess_images(&m, &viewer)).await?;
-        let research = self.step(&m, "web_research", "web_research", "Searched reference works", self.look_up(&m)).await?;
-        let parts = json!({"data": data, "time_series": series, "geospatial": places, "forecast": forecast, "image": image, "web_research": research});
+        let surprise = async { self.ask_further(&m, &viewer, &data, &forecast, &places) };
+        let question = self.step(&m, "question", "question", "Asked what the difference could mean", surprise).await?;
+        let look_up = self.look_up(&m, question.is_some());
+        let research = self.step(&m, "web_research", "web_research", "Searched reference works", look_up).await?;
+        let parts = json!({"data": data, "time_series": series, "geospatial": places, "forecast": forecast, "image": image, "question": question, "web_research": research});
         let checked = self
             .step(&m, "verification", "verification", "Recalculated every value from the stored data", async {
                 self.verify(&m, &viewer, &parts)
@@ -552,7 +578,7 @@ impl Atlas {
     fn plan(&self, m: &Mission, last: bool) -> Value {
         let mut agents = vec!["data"];
         if m.series_id.is_some() {
-            agents.extend(["time_series", "forecast"]);
+            agents.extend(["time_series", "forecast", "question"]);
         }
         agents.push("geospatial");
         if m.area.is_some() {
@@ -694,19 +720,52 @@ impl Atlas {
         Ok(Outcome::Done(v))
     }
 
-    async fn look_up(&self, m: &Mission) -> Result<Outcome> {
+    /// A measurement outside the predicted range raises a question of its own. What was looked at
+    /// and what stays open is written down; an answer is not invented.
+    fn ask_further(&self, m: &Mission, viewer: &Viewer, data: &Value, forecast: &Option<Value>, places: &Option<Value>) -> Result<Outcome> {
+        let (Some(s), Some(f)) = (&m.series_id, forecast.as_ref().filter(|f| f["outside_previous_range"] == true)) else {
+            return Ok(Outcome::Skipped("the measurements are as expected".into()));
+        };
+        let s = self.0.db.series(s)?;
+        let (latest, previous) = (&data["latest"], &f["previous"]);
+        let above = latest["value"].as_f64() > previous["p90"].as_f64();
+        let mut looked_at = Vec::new();
+        let events = places.as_ref().and_then(|p| p["new_events"].as_array()).map_or(0, Vec::len);
+        if m.area.is_some() {
+            looked_at.push(if events == 0 { "No new event in the area.".into() } else { format!("{events} new event(s) in the area.") });
+        }
+        let weather = places.as_ref().map(|p| &p["weather"]).and_then(Value::as_array);
+        let rain = weather.into_iter().flatten().find(|w| w["metric"] == "precipitation_rate");
+        if let Some(mm) = rain.and_then(|w| w["value"].as_f64()) {
+            looked_at.push(format!("The weather model has {mm} mm/h of precipitation at the place itself."));
+        }
+        let mut sources = self.followed_sources(viewer, m.series_id.as_deref())?;
+        sources.extend(rain.and_then(|w| w["source_id"].as_str()).map(str::to_owned));
+        Ok(Outcome::Done(json!({
+            "question": format!("Why was {} {} than expected?", s.place, if above { "higher" } else { "lower" }),
+            "known": format!("Measured {} {} at {}, expected between {} and {}.", latest["value"], s.unit, spoken(&latest["at"]), previous["p10"], previous["p90"]),
+            "looked_at": looked_at,
+            "open": "The reason is not known. Rain, melting snow or a lock further up, or a fault of the instrument would fit; none of it was checked here.",
+            "sources": sources,
+        })))
+    }
+
+    async fn look_up(&self, m: &Mission, surprised: bool) -> Result<Outcome> {
         if !m.allow_research {
             return Ok(Outcome::Skipped("the mission may not use external services".into()));
         }
         // Background knowledge does not change from hour to hour.
-        if m.cycle != 1 {
+        if m.cycle != 1 && !surprised {
             return Ok(Outcome::Skipped("the background was looked up in the first cycle".into()));
         }
         if self.0.network.is_offline() {
             return Ok(Outcome::Skipped("network use is switched off".into()));
         }
         let query = match &m.series_id {
-            Some(s) => self.0.db.series(s)?.place,
+            Some(s) => {
+                let s = self.0.db.series(s)?;
+                if surprised { format!("{} {}", s.place, s.metric.replace('_', " ")) } else { s.place }
+            }
             None => m.title.clone(),
         };
         if m.used.download_bytes >= m.budget.download_bytes {
@@ -789,14 +848,19 @@ impl Atlas {
         if !notable {
             return Ok(Outcome::Skipped("nothing notable to explain".into()));
         }
-        let left = m.budget.model_calls.saturating_sub(self.0.db.mission(&m.id)?.used.model_calls).min(6);
-        if left < 2 || !self.spend(&m.id, |u| u.model_calls += left)? {
-            return Ok(Outcome::Skipped("the model budget is used up".into()));
-        }
         let (provider, name) = self.resolve_model(Some(model))?;
         // The provider may have been declared billable since the mission was started.
         if provider.info().billable {
             return Ok(Outcome::Skipped(BILLABLE.into()));
+        }
+        // A model on this computer needs most of the memory there is.
+        if provider.info().processing == atlas_ai::Processing::Local && self.load()?.pressure == crate::Pressure::LowMemory {
+            return Ok(Outcome::Skipped("too little memory is free for a model".into()));
+        }
+        // Reserved only now, when nothing else keeps the model from being asked.
+        let left = m.budget.model_calls.saturating_sub(self.0.db.mission(&m.id)?.used.model_calls).min(6);
+        if left < 2 || !self.spend(&m.id, |u| u.model_calls += left)? {
+            return Ok(Outcome::Skipped("the model budget is used up".into()));
         }
         let subject = match &m.series_id {
             Some(s) => {
@@ -942,6 +1006,29 @@ impl Atlas {
                 });
                 nodes.push(c);
             }
+            if parts["question"].is_object() {
+                let q = &parts["question"];
+                let looked = q["looked_at"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n");
+                let text = |k: &str| q[k].as_str().unwrap_or_default().to_owned();
+                let c = card(
+                    "question",
+                    NodeType::OpenQuestion,
+                    EvidenceClass::Annotation,
+                    text("question"),
+                    [text("known"), looked, text("open")].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n"),
+                    [660.0, 0.0],
+                    q.clone(),
+                    "question",
+                );
+                edges.push(link(
+                    &c,
+                    &series,
+                    Relation::Unresolved,
+                    EvidenceStatus::Unconfirmed,
+                    "Asked because the measurement was not expected",
+                ));
+                nodes.push(c);
+            }
             nodes.insert(0, series);
         }
         if parts["image"].is_object() {
@@ -1012,6 +1099,7 @@ impl Atlas {
         for n in &mut nodes {
             n.derived_from = match n.id.rsplit('-').next().unwrap_or_default() {
                 "series" | "change" | "forecast" => followed.clone(),
+                "question" => list(&parts["question"]["sources"]),
                 "image" => vec![SENTINEL.to_owned()],
                 "model" => list(&s["model"]["sources"]),
                 _ => vec![],
@@ -1065,6 +1153,9 @@ impl Atlas {
             let (p, l) = (&parts["forecast"]["previous"], &parts["data"]["latest"]);
             let text = format!("Measured {} at {}, expected between {} and {}.", l["value"], spoken(&l["at"]), p["p10"], p["p90"]);
             add("contradiction", "Measurement outside the predicted range".into(), text, "contradiction", true, verified, series.clone())?;
+        }
+        if let (Some(q), Some(open)) = (parts["question"]["question"].as_str(), parts["question"]["open"].as_str()) {
+            add("question", q.into(), open.into(), "question", true, false, series.clone())?;
         }
         for (i, e) in parts["geospatial"]["new_events"].as_array().into_iter().flatten().enumerate().take(10) {
             let distance = e["distance_km"].as_f64().map(|d| format!(", {d} km away")).unwrap_or_default();
@@ -1168,6 +1259,15 @@ impl Atlas {
         );
         Ok(t)
     }
+}
+
+fn owns(viewer: &Viewer, m: &Mission) -> bool {
+    viewer.missions && viewer.identity.as_ref() == Some(&m.owner)
+}
+
+/// How a mission stands, without what it found out.
+fn without_results(m: Mission) -> Mission {
+    Mission { checkpoint: Value::Null, ..m }
 }
 
 /// The next planned time after `now`. Cycles missed while the application was off are not made up

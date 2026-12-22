@@ -8,6 +8,7 @@ import { Button, Menu, Problem } from "../ui";
 import { TextDialog } from "./board/Dialogs";
 import { freePlace } from "./board/model";
 import type { RecordActionsProps } from "./types";
+import { WeatherBeside } from "./WeatherBeside";
 
 /** Takes an entry of the map to a research board, and shows where it already is. */
 export function RecordActions({ record }: RecordActionsProps) {
@@ -68,6 +69,7 @@ export function RecordActions({ record }: RecordActionsProps) {
           ))}
         </p>
       )}
+      {record.kind === "airport_activity" && <WeatherBeside id={record.id} />}
       {naming && (
         <TextDialog
           title={t("board.new")}

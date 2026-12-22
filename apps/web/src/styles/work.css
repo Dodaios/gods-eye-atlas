@@ -1131,3 +1131,21 @@ meter::-moz-meter-bar {
     flex-direction: column;
   }
 }
+
+/* Datasets of a catalogue: a plain list, one action per file. */
+.datasets {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.datasets > li {
+  display: grid;
+  gap: 0.35rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.datasets p {
+  margin: 0;
+}

@@ -44,6 +44,7 @@ pub(crate) fn api() -> Api {
     a.add(Get, "/records/{id}/revisions", "records", Read, "All stored revisions of a record", |c, _: Nothing| c.atlas.revisions(&c.viewer(), c.id()));
     a.raw(Get, "/records/{id}/preview", "records", Read, "The provider's preview picture of a satellite scene", preview).produces("image/*");
     a.add(Get, "/comparisons", "records", Read, "Difference between the same field of two records", |c, q: Pair| c.atlas.compare_records(&c.viewer(), &q.left, &q.right, &q.field));
+    a.add(Get, "/records/{id}/weather", "records", Read, "Weather beside the totals of an airport", |c, _: Nothing| c.atlas.weather_beside(&c.viewer(), c.id()));
     a.raw(Get, "/exports/records", "records", Export, "Records as CSV, GeoJSON or JSON", export_records).produces("text/csv");
     a.waiting(Get, "/water-changes", "records", Read, "Water surface in two satellite scenes of the same tile", water_change);
 
@@ -62,7 +63,8 @@ pub(crate) fn api() -> Api {
     a.add(Post, "/boards/{id}/changes", "boards", BoardsWrite, "Apply a set of changes together", |c, p: BoardPatch| { c.atlas.change_board(&c.viewer(), c.id(), p, &c.actor())?; c.atlas.board(&c.viewer(), c.id()) });
     a.add(Post, "/boards/{id}/records", "boards", BoardsWrite, "Pin a record", pin);
     a.add(Post, "/boards/{id}/comparisons", "boards", BoardsWrite, "Add a calculation from two pinned records", |c, p: Pair| c.atlas.compare_cards(&c.viewer(), c.id(), &p.left, &p.right, &p.field, &c.actor()));
-    a.add(Post, "/boards/{id}/answers", "boards", BoardsWrite, "Pin an answer of a model", |c, p: PinAnswer| c.atlas.pin_answer(c.id(), &p.answer_id, [p.x, p.y], &c.actor()));
+    a.add(Post, "/boards/{id}/weather-hypotheses", "boards", BoardsWrite, "Note that weather could play a part in the delays of an airport", |c, p: Pin| c.atlas.note_weather_hypothesis(&c.viewer(), c.id(), &p.record_id, [p.x, p.y], &c.actor()));
+    a.add(Post, "/boards/{id}/answers", "boards", BoardsWrite, "Pin an answer of a model", |c, p: PinAnswer| c.atlas.pin_answer(&c.viewer(), c.id(), &p.answer_id, [p.x, p.y], &c.actor()));
     a.raw(Get, "/boards/{id}/export", "boards", Export, "A board as JSON, Markdown or GeoJSON", export_board).produces("application/json");
 
     a.add(Get, "/missions", "missions", MissionsRead, "Research missions", |c, _: Nothing| c.atlas.missions(&c.viewer()));
@@ -71,6 +73,9 @@ pub(crate) fn api() -> Api {
     a.add(Post, "/missions/{id}/pause", "missions", MissionsWrite, "Pause", |c, _: Nothing| c.atlas.pause_mission(&c.viewer(), c.id(), &c.actor()));
     a.add(Post, "/missions/{id}/resume", "missions", MissionsWrite, "Resume", |c, _: Nothing| c.atlas.resume_mission(&c.viewer(), c.id(), &c.actor()));
     a.add(Post, "/missions/{id}/cancel", "missions", MissionsWrite, "Cancel for good", |c, _: Nothing| c.atlas.cancel_mission(&c.viewer(), c.id(), &c.actor()));
+
+    a.add(Get, "/load", "missions", MissionsRead, "How busy the computer is, and whether missions wait", |c, _: Nothing| c.atlas.load());
+    a.add(Put, "/settings/load", "installation", Administer, "Limits for background work", |c, l: LoadLimits| c.atlas.set_load_limits(l, &c.actor()));
 
     a.waiting(Get, "/ai", "ai", UseAi, "Model providers and whether they can be used", ai);
     a.add(Put, "/ai", "ai", Administer, "Change providers, default model and what is allowed", |c, s: AiSettings| c.atlas.set_ai_settings(s, &c.actor()));
@@ -89,6 +94,9 @@ pub(crate) fn api() -> Api {
     a.add(Post, "/integrations/{id}/disable", "integrations", Administer, "Disable at once", |c, _: Nothing| c.atlas.disable_integration(c.id(), &c.actor()));
     a.add(Delete, "/integrations/{id}", "integrations", Administer, "Remove the integration and its records", |c, _: Nothing| c.atlas.delete_integration(c.id(), &c.actor()).map(|deleted| Deleted { deleted }));
     a.upload("/integrations/{id}/file", "integrations", Administer, "Import a file through an approved manifest", MAX_IMPORT, |c, body| c.atlas.import_file(c.id(), body, &c.actor()));
+
+    a.waiting(Post, "/catalog/search", "integrations", Administer, "Look for datasets in an open-data catalogue", search_catalog);
+    a.waiting(Post, "/catalog/file", "integrations", Administer, "The contents of a file of a catalogue, without storing it", catalog_file);
 
     a.add(Get, "/keys", "access", Administer, "API keys without their secrets", |c, _: Nothing| c.atlas.api_keys());
     a.add(Post, "/keys", "access", Administer, "Create a key; its secret is shown once", |c, k: NewApiKey| c.atlas.create_api_key(k, &c.actor()));
@@ -169,7 +177,9 @@ async fn sign_in(c: Ctx, s: SignIn) -> Result<Response> {
     }
     guard::allow_sign_in(&c.server, &s.name, &c.address)?;
     let _turn = c.server.0.sign_ins.acquire().await.map_err(|e| AtlasError::Internal(e.to_string()))?;
+    let name = s.name.clone();
     let issued = c.atlas.blocking(move |a| a.sign_in(&s.name, &s.password)).await?;
+    c.server.0.limits.remember(&name, &c.address);
     let cookie = guard::session_cookie(&issued.secret, Some(14), public_url.starts_with("https://"));
     Ok(([(header::SET_COOKIE, cookie), (header::CONTENT_TYPE, "application/json".into())], json!(issued.item).to_string()).into_response())
 }
@@ -187,15 +197,23 @@ async fn sign_out(c: Ctx, _: Nothing) -> Result<Response> {
 #[serde(transparent)]
 struct Preferences(Map<String, Value>);
 
+/// Two keys may have the same name, so what belongs to whom goes by id.
+fn preferences_of(c: &Ctx) -> String {
+    match c.caller.owner() {
+        Owner::Operator => "preferences/operator".into(),
+        Owner::User(id) | Owner::Key(id) => format!("preferences/{id}"),
+    }
+}
+
 fn preferences(c: &Ctx, _: Nothing) -> Result<Preferences> {
-    Ok(c.atlas.db().setting(&format!("preferences/{}", c.actor()))?.unwrap_or_default())
+    Ok(c.atlas.db().setting(&preferences_of(c))?.unwrap_or_default())
 }
 
 fn set_preferences(c: &Ctx, p: Preferences) -> Result<Preferences> {
     if serde_json::to_string(&p.0).map_or(usize::MAX, |s| s.len()) > MAX_PREFERENCES {
         return Err(AtlasError::Invalid("the settings are too large".into()));
     }
-    c.atlas.db().set_setting(&format!("preferences/{}", c.actor()), &p)?;
+    c.atlas.db().set_setting(&preferences_of(c), &p)?;
     Ok(p)
 }
 
@@ -399,6 +417,31 @@ struct PreviewRequest {
 
 async fn preview_integration(c: Ctx, p: PreviewRequest) -> Result<IntegrationPreview> {
     c.atlas.preview_integration(p.manifest, p.sample.map(String::into_bytes)).await
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct CatalogSearch {
+    /// Address of a catalogue that runs CKAN, without `/api`.
+    address: String,
+    words: String,
+}
+
+async fn search_catalog(c: Ctx, q: CatalogSearch) -> Result<CatalogPage> {
+    c.atlas.search_catalog(&q.address, &q.words, &c.actor()).await
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct CatalogAddress {
+    url: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Contents {
+    text: String,
+}
+
+async fn catalog_file(c: Ctx, q: CatalogAddress) -> Result<Contents> {
+    Ok(Contents { text: c.atlas.read_catalog_file(&q.url).await? })
 }
 
 #[derive(Deserialize, JsonSchema)]

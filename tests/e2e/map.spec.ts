@@ -135,3 +135,16 @@ for (const fault of ["down", "malformed"] as const)
     await refresh(page, "USGS Earthquakes");
     await expect(page.getByRole("status").filter({ hasText: /unchanged|nothing new/ })).toBeVisible();
   });
+
+test("an airport shows the weather there and names no cause", async ({ page, lab }) => {
+  await page.goto(lab.url);
+  await mapReady(page);
+  await panel(page).getByText("Oslo Gardermoen (OSL)").click();
+  const beside = panel(page)
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Weather at the airport" }) });
+  await expect(beside).toContainText("15 minutes late or more");
+  await expect(beside).toContainText("What is usual is known after one day");
+  await expect(beside).toContainText("does not make one the reason for the other");
+  await expect(beside).toContainText("m/s");
+});

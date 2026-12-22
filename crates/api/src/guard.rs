@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -17,19 +17,31 @@ pub const COOKIE: &str = "atlas_session";
 const MINUTE: Duration = Duration::from_secs(60);
 const CATCH_UP: Duration = Duration::from_millis(500);
 const SIGN_INS_PER_MINUTE: u32 = 6;
+/// For one name from all addresses together. Far above what a person needs, far below what guessing
+/// needs.
+const SIGN_INS_PER_NAME: u32 = 60;
 
 /// How many different callers are counted at once; more than that is an attack.
 const MOST_COUNTED: usize = 50_000;
+const MOST_KNOWN: usize = 5_000;
 
 /// Counts per minute. Lives in memory: a restart forgives. Every entry has the same small size,
 /// however long the name it stands for.
 #[derive(Default)]
-pub(crate) struct Limits(Mutex<HashMap<[u8; 16], (Instant, u32)>>);
+pub(crate) struct Limits {
+    counts: Mutex<HashMap<[u8; 16], (Instant, u32)>>,
+    /// Where somebody signed in successfully, the oldest first.
+    known: Mutex<VecDeque<[u8; 16]>>,
+}
+
+fn short(who: &str) -> [u8; 16] {
+    Sha256::digest(who)[..16].try_into().expect("a digest has 32 bytes")
+}
 
 impl Limits {
     /// Returns the seconds to wait if `limit` is reached.
     pub fn take(&self, who: &str, limit: u32) -> Result<(), u64> {
-        let mut m = self.0.lock().expect("limit lock");
+        let mut m = self.counts.lock().expect("limit lock");
         let now = Instant::now();
         if m.len() >= MOST_COUNTED {
             m.retain(|_, (start, _)| now - *start < MINUTE);
@@ -37,8 +49,7 @@ impl Limits {
                 return Err(MINUTE.as_secs());
             }
         }
-        let who = Sha256::digest(who)[..16].try_into().expect("a digest has 32 bytes");
-        let e = m.entry(who).or_insert((now, 0));
+        let e = m.entry(short(who)).or_insert((now, 0));
         if now - e.0 >= MINUTE {
             *e = (now, 0);
         }
@@ -48,26 +59,63 @@ impl Limits {
         e.1 += 1;
         Ok(())
     }
+
+    fn knows(&self, name: &str, address: &str) -> bool {
+        self.known.lock().expect("limit lock").contains(&short(&format!("{address}:{name}")))
+    }
+
+    /// Remembers that the right password was given there.
+    pub fn remember(&self, name: &str, address: &str) {
+        let who = short(&format!("{address}:{}", name.trim().to_lowercase()));
+        let mut known = self.known.lock().expect("limit lock");
+        known.retain(|k| *k != who);
+        known.push_back(who);
+        if known.len() > MOST_KNOWN {
+            known.pop_front();
+        }
+    }
 }
 
-/// Slows guessing down for each name and address. Counting per name alone would let anybody lock out
-/// a person whose name they know.
+/// Slows guessing down for each address, for each name at an address, and for each name overall. The
+/// last one would let anybody lock out a person whose name they know, so it does not count where
+/// that person has signed in before.
 pub(crate) fn allow_sign_in(server: &Server, name: &str, address: &str) -> Result<()> {
     let wait = |s| AtlasError::Unavailable(format!("too many attempts; try again in {s} seconds"));
     server.0.limits.take(&format!("address:{address}"), SIGN_INS_PER_MINUTE * 5).map_err(wait)?;
-    server.0.limits.take(&format!("name:{address}:{}", name.trim().to_lowercase()), SIGN_INS_PER_MINUTE).map_err(wait)
+    let name = name.trim().to_lowercase();
+    server.0.limits.take(&format!("name:{address}:{name}"), SIGN_INS_PER_MINUTE).map_err(wait)?;
+    if server.0.limits.knows(&name, address) {
+        return Ok(());
+    }
+    server.0.limits.take(&format!("everywhere:{name}"), SIGN_INS_PER_NAME).map_err(wait)
 }
 
-/// Where a request comes from. A proxy in front names the visitor in `X-Forwarded-For`; that is
-/// believed only from this machine or a private network, and only the entry the proxy added itself.
-pub(crate) fn address(h: &HeaderMap, peer: Option<IpAddr>) -> String {
-    let near = peer.is_none_or(|p| match p {
-        IpAddr::V4(p) => p.is_loopback() || p.is_private(),
-        IpAddr::V6(p) => p.is_loopback() || p.is_unique_local() || p.to_ipv4_mapped().is_some_and(|p| p.is_loopback() || p.is_private()),
-    });
+/// Where a request comes from. A proxy in front names the visitor in `X-Forwarded-For`. That is
+/// believed only where there has to be one, because the server itself speaks no HTTPS, only from
+/// this machine or a private network, and only the entry the proxy added itself.
+pub(crate) fn address(mode: &Mode, h: &HeaderMap, peer: Option<IpAddr>) -> String {
+    let proxied = matches!(mode, Mode::SelfHosted { public_url } if public_url.starts_with("https://"));
+    let near = proxied
+        && peer.is_none_or(|p| match p {
+            IpAddr::V4(p) => p.is_loopback() || p.is_private(),
+            IpAddr::V6(p) => {
+                p.is_loopback() || p.is_unique_local() || p.to_ipv4_mapped().is_some_and(|p| p.is_loopback() || p.is_private())
+            }
+        });
     let named =
         h.get_all("x-forwarded-for").iter().next_back().and_then(|v| v.to_str().ok()?.rsplit(',').next()?.trim().parse::<IpAddr>().ok());
-    named.filter(|_| near).or(peer).map_or_else(|| "unknown".into(), |a| a.to_string())
+    named.filter(|_| near).or(peer).map_or_else(|| "unknown".into(), one_customer)
+}
+
+/// The smallest group of addresses that belongs to one connection: with IPv6 everybody gets 2^64.
+fn one_customer(a: IpAddr) -> String {
+    match a.to_canonical() {
+        IpAddr::V4(a) => a.to_string(),
+        IpAddr::V6(a) => {
+            let s = a.segments();
+            format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+        }
+    }
 }
 
 /// A caller without any right.
