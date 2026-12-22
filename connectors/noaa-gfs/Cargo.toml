@@ -8,6 +8,12 @@ repository.workspace = true
 
 [dependencies]
 atlas-connector.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+wiremock.workspace = true
 
 [lints]
 workspace = true

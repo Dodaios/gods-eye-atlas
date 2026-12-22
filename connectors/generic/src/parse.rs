@@ -63,7 +63,7 @@ fn items(m: &Manifest, body: &[u8]) -> Result<Vec<Value>, ConnectorError> {
         let body = body.strip_prefix(b"\xef\xbb\xbf").unwrap_or(body);
         let first = body.split(|b| *b == b'\n').next().unwrap_or_default();
         let count = |d: u8| first.iter().filter(|b| **b == d).count();
-        let delimiter = [b',', b';', b'\t'].into_iter().max_by_key(|d| count(*d)).unwrap_or(b',');
+        let delimiter = b",;\t".iter().copied().max_by_key(|d| count(*d)).unwrap_or(b',');
         let mut reader = csv::ReaderBuilder::new().delimiter(delimiter).trim(csv::Trim::All).from_reader(body);
         let header = reader.headers().map_err(ConnectorError::schema)?.clone();
         return reader

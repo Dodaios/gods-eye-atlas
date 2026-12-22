@@ -3,20 +3,24 @@ use atlas_domain::{Grid, Timestamp};
 use rusqlite::{OptionalExtension, params};
 
 impl Db {
-    /// Replaces all grids of the delivering source: a new model run supersedes the old one as a whole.
-    pub fn replace_grids(&self, source_id: &str, grids: &[Grid]) -> Result<()> {
+    /// Adds grids. For the same metric and time, a later model run replaces an earlier one.
+    pub fn put_grids(&self, grids: &[Grid]) -> Result<()> {
         let mut conn = self.write();
         let tx = conn.transaction()?;
-        tx.execute("DELETE FROM grids WHERE source_id = ?", [source_id])?;
         for g in grids {
             let bytes: Vec<u8> = g.values.iter().flat_map(|v| v.to_le_bytes()).collect();
             tx.execute(
-                "INSERT INTO grids (id, source_id, metric, valid_at, issued, meta, data) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO grids (id, source_id, metric, valid_at, issued, meta, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT (id) DO UPDATE SET issued = ?5, meta = ?6, data = ?7 WHERE issued <= ?5",
                 params![g.id(), g.source_id, g.metric, ms(g.valid_at), ms(g.issued), serde_json::to_string(g)?, bytes],
             )?;
         }
         tx.commit()?;
         Ok(())
+    }
+
+    pub fn delete_grids_before(&self, source_id: &str, before: Timestamp) -> Result<usize> {
+        Ok(self.write().execute("DELETE FROM grids WHERE source_id = ? AND valid_at < ?", params![source_id, ms(before)])?)
     }
 
     /// Descriptions without values.

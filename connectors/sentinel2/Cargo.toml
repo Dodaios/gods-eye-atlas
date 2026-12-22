@@ -8,6 +8,17 @@ repository.workspace = true
 
 [dependencies]
 atlas-connector.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+quick-xml = { workspace = true, features = ["serialize"] }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tiff = { version = "0.11", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tokio.workspace = true
+wiremock.workspace = true
 
 [lints]
 workspace = true

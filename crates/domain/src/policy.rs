@@ -20,6 +20,8 @@ pub enum Classification {
 pub enum Audience {
     /// The operator's own interface on this installation.
     Operator,
+    /// Someone else who is signed in to this installation.
+    Member,
     /// A holder of an Atlas API key.
     ApiClient,
     /// A model running on this device or an operator-controlled host.
@@ -43,7 +45,7 @@ pub struct DataPolicy {
     pub ai_external: bool,
     pub export: bool,
     pub public_web: bool,
-    /// When set, only these attribute names ever leave the operator's own interface.
+    /// When set, only these attribute names ever leave this installation's own interface.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approved_fields: Option<Vec<String>>,
 }
@@ -85,7 +87,7 @@ impl DataPolicy {
         let outside_ok = matches!(self.classification, Classification::Public | Classification::Shared);
         let ok = match audience {
             Audience::Operator => true,
-            Audience::ApiClient => self.classification != Classification::Private,
+            Audience::Member | Audience::ApiClient => self.classification != Classification::Private,
             Audience::LocalAi => self.ai_local,
             Audience::ExternalAi => self.ai_external && outside_ok,
             Audience::Export => self.export,
@@ -97,7 +99,7 @@ impl DataPolicy {
     /// Returns the record as `audience` may see it, or the refusal.
     pub fn project(&self, audience: Audience, mut record: Record) -> Result<Record, Denied> {
         self.permits(audience)?;
-        if audience != Audience::Operator
+        if !matches!(audience, Audience::Operator | Audience::Member)
             && let Some(fields) = &self.approved_fields
         {
             record.attributes.retain(|k, _| fields.iter().any(|f| f == k));

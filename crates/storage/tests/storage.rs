@@ -193,12 +193,15 @@ fn grids_round_trip_and_the_nearest_time_is_found() {
         bbox: BBox::WORLD,
         values: vec![h as f32, f32::NAN, 1.5, -2.0],
     };
-    db.replace_grids("gfs", &[g(0), g(6)]).unwrap();
+    db.put_grids(&[g(0), g(6)]).unwrap();
     let got = db.grid("t", t(5)).unwrap();
     assert_eq!((got.values[0], got.values[3]), (6.0, -2.0));
     assert!(got.values[1].is_nan());
-    db.replace_grids("gfs", &[g(12)]).unwrap();
-    assert_eq!(db.list_grids().unwrap().len(), 1);
+    // A refresh brings only new times; the others stay. An older run never replaces a newer one.
+    db.put_grids(&[g(12), Grid { issued: t(-6), values: vec![9.0; 4], ..g(6) }]).unwrap();
+    assert_eq!(db.list_grids().unwrap().len(), 3);
+    assert_eq!(db.grid("t", t(6)).unwrap().values[0], 6.0);
+    assert_eq!(db.delete_grids_before("gfs", t(6)).unwrap(), 1);
 }
 
 #[test]
