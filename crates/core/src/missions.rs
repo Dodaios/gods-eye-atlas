@@ -1,0 +1,1078 @@
+//! Research missions that run for days and survive restarts.
+//!
+//! A mission works in cycles. Each cycle is a fixed sequence of small steps, one per specialised
+//! agent. A finished step is stored under `mission/cycle/key` and never repeated; a step that was
+//! interrupted runs again under the same key and overwrites the same cards and findings. Limits
+//! are checked before anything is spent, and no step can raise them.
+
+use crate::boards::edge;
+use crate::{Atlas, AtlasError, RecordFilter, Result, Viewer, ai, checked_text, new_id};
+use atlas_ai::{Budget, CancellationToken, StopReason, Task, Verdict};
+use atlas_domain::*;
+use atlas_forecast::ChangeClass;
+use atlas_storage::PointQuery;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::fmt::Write;
+
+const PARALLEL_MISSIONS: usize = 2;
+const MAX_DAYS: i64 = 31;
+const MIN_INTERVAL_SECS: u64 = 60;
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct MissionDraft {
+    pub title: String,
+    #[serde(default)]
+    pub objective: String,
+    /// The measured series to follow.
+    #[serde(default)]
+    pub series_id: Option<String>,
+    /// Events and satellite scenes in this area are taken into account.
+    #[serde(default)]
+    pub area: Option<BBox>,
+    /// `null` starts at once.
+    #[serde(default)]
+    pub starts_at: Option<Timestamp>,
+    #[serde(default = "three_days")]
+    pub duration_hours: u32,
+    #[serde(default = "hourly")]
+    pub interval_secs: u64,
+    #[serde(default)]
+    pub source_ids: Vec<String>,
+    #[serde(default)]
+    pub allow_research: bool,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub budget: MissionBudget,
+}
+
+fn three_days() -> u32 {
+    72
+}
+
+fn hourly() -> u64 {
+    3600
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct MissionView {
+    pub mission: Mission,
+    /// Newest first.
+    pub steps: Vec<MissionStep>,
+    pub findings: Vec<Finding>,
+}
+
+/// What a step came to.
+enum Outcome {
+    Done(Value),
+    /// Not carried out, and why.
+    Skipped(String),
+}
+
+/// Why a cycle ended early.
+enum Halt {
+    /// Paused, cancelled or finished by someone else.
+    Stopped,
+    Failed(AtlasError),
+}
+
+impl From<AtlasError> for Halt {
+    fn from(e: AtlasError) -> Self {
+        Halt::Failed(e)
+    }
+}
+
+impl From<atlas_storage::StorageError> for Halt {
+    fn from(e: atlas_storage::StorageError) -> Self {
+        Halt::Failed(e.into())
+    }
+}
+
+impl Atlas {
+    pub fn missions(&self) -> Result<Vec<Mission>> {
+        Ok(self.0.db.missions()?)
+    }
+
+    pub fn mission(&self, id: &str) -> Result<MissionView> {
+        let mission = self.0.db.mission(id)?;
+        let mut steps = self.0.db.steps(id)?;
+        steps.reverse();
+        steps.truncate(200);
+        let mut findings = self.0.db.findings(id)?;
+        findings.reverse();
+        Ok(MissionView { mission, steps, findings })
+    }
+
+    pub fn create_mission(&self, d: MissionDraft, actor: &str) -> Result<Mission> {
+        let now = self.now();
+        let title = checked_text("the title", &d.title, 160)?;
+        if d.budget.external_cost_cents > 0 {
+            return Err(AtlasError::Invalid("missions cannot spend money; the external budget must be 0".into()));
+        }
+        if d.interval_secs < MIN_INTERVAL_SECS {
+            return Err(AtlasError::Invalid(format!("a cycle takes at least {MIN_INTERVAL_SECS} seconds")));
+        }
+        if d.duration_hours == 0 || i64::from(d.duration_hours) > MAX_DAYS * 24 {
+            return Err(AtlasError::Invalid(format!("a mission lasts between one hour and {MAX_DAYS} days")));
+        }
+        if d.series_id.is_none() && d.area.is_none() {
+            return Err(AtlasError::Invalid("choose a measured series or an area to observe".into()));
+        }
+        if let Some(s) = &d.series_id
+            && self.0.db.series(s)?.kind != SeriesKind::Observation
+        {
+            return Err(AtlasError::Invalid("a mission follows measurements, not a forecast".into()));
+        }
+        for s in &d.source_ids {
+            self.descriptor(s)?;
+        }
+        if let Some(m) = &d.model {
+            self.resolve_model(Some(m))?;
+        }
+        let starts_at = d.starts_at.unwrap_or(now).max(now);
+        let board = self.create_board(&title, &d.objective, actor)?;
+        let m = Mission {
+            id: new_id("mission"),
+            title,
+            objective: d.objective.chars().take(4000).collect(),
+            series_id: d.series_id,
+            area: d.area,
+            starts_at,
+            ends_at: starts_at + Duration::hours(i64::from(d.duration_hours)),
+            interval_secs: d.interval_secs,
+            source_ids: d.source_ids,
+            allow_research: d.allow_research,
+            model: d.model,
+            budget: d.budget,
+            used: BudgetUsed::default(),
+            state: MissionState::Queued,
+            state_reason: None,
+            board_id: board.id,
+            cycle: 0,
+            next_run_at: Some(starts_at),
+            checkpoint: Value::Null,
+            created_at: now,
+            updated_at: now,
+        };
+        self.0.db.create_mission(&m)?;
+        self.log_mission(
+            &m,
+            actor,
+            "create",
+            format!(
+                "Mission “{}” starts {} and ends {}",
+                m.title,
+                m.starts_at.format("%Y-%m-%d %H:%M UTC"),
+                m.ends_at.format("%Y-%m-%d %H:%M UTC")
+            ),
+        );
+        Ok(m)
+    }
+
+    fn set_mission_state(&self, id: &str, state: MissionState, reason: Option<&str>, actor: &str) -> Result<Mission> {
+        let now = self.now();
+        let m = self.0.db.update_mission(id, |m| {
+            m.state = state;
+            m.state_reason = reason.map(str::to_owned);
+            m.updated_at = now;
+            m.next_run_at = match state {
+                MissionState::Waiting => Some(now.max(m.starts_at)),
+                s if s.is_final() || s == MissionState::Paused => None,
+                _ => m.next_run_at,
+            };
+        })?;
+        let word = serde_json::to_value(state).ok().and_then(|v| v.as_str().map(str::to_lowercase)).unwrap_or_default();
+        let why = reason.map(|r| format!(": {r}")).unwrap_or_default();
+        self.log_mission(&m, actor, "state", format!("“{}” is {word}{why}", m.title));
+        Ok(m)
+    }
+
+    fn interrupt(&self, id: &str) {
+        if let Some(t) = self.0.running.lock().expect("mission lock").get(id) {
+            t.cancel();
+        }
+    }
+
+    pub fn pause_mission(&self, id: &str, actor: &str) -> Result<Mission> {
+        let m = self.set_mission_state(id, MissionState::Paused, None, actor)?;
+        self.interrupt(id);
+        Ok(m)
+    }
+
+    pub fn resume_mission(&self, id: &str, actor: &str) -> Result<Mission> {
+        if !matches!(self.0.db.mission(id)?.state, MissionState::Paused | MissionState::Blocked) {
+            return Err(AtlasError::Conflict("only a paused or blocked mission can be resumed".into()));
+        }
+        self.set_mission_state(id, MissionState::Waiting, None, actor)
+    }
+
+    /// Final. The database refuses every later change of a cancelled mission.
+    pub fn cancel_mission(&self, id: &str, actor: &str) -> Result<Mission> {
+        let m = self.set_mission_state(id, MissionState::Cancelled, None, actor)?;
+        self.interrupt(id);
+        Ok(m)
+    }
+
+    /// After a crash or shutdown: marks what was under way, and lets the same cycle run again.
+    pub(crate) fn recover_missions(&self) -> Result<()> {
+        for m in self.0.db.missions()?.into_iter().filter(|m| m.state == MissionState::Running) {
+            let mut interrupted = 0;
+            for mut s in self.0.db.steps(&m.id)?.into_iter().filter(|s| s.status == StepStatus::Running) {
+                s.status = StepStatus::Interrupted;
+                s.finished_at = Some(self.now());
+                self.0.db.put_step(&s)?;
+                interrupted += 1;
+            }
+            self.set_mission_state(
+                &m.id,
+                MissionState::Waiting,
+                Some(&format!("continues after a restart, {interrupted} step(s) are repeated")),
+                "orchestrator",
+            )?;
+        }
+        Ok(())
+    }
+
+    fn log_mission(&self, m: &Mission, actor: &str, operation: &str, message: String) {
+        let mut a = Activity::new(Stream::Research, actor, operation, message, self.now());
+        a.project_id = Some(m.id.clone());
+        self.log(vec![a]);
+    }
+
+    pub(crate) async fn run_due_missions(&self) {
+        let now = self.now();
+        let due = self.blocking(move |a| {
+            let open = |m: &Mission| matches!(m.state, MissionState::Queued | MissionState::Waiting | MissionState::Blocked);
+            Ok(a.0.db.missions()?.into_iter().filter(|m| open(m) && m.next_run_at.is_some_and(|t| t <= now)).collect::<Vec<_>>())
+        });
+        let due = match due.await {
+            Ok(d) => d,
+            Err(e) => return tracing::error!("missions: {e}"),
+        };
+        use futures_util::StreamExt;
+        futures_util::stream::iter(due).for_each_concurrent(PARALLEL_MISSIONS, |m| self.run_mission(m)).await;
+    }
+
+    async fn run_mission(&self, m: Mission) {
+        let token = CancellationToken::new();
+        if self.0.running.lock().expect("mission lock").insert(m.id.clone(), token.clone()).is_some() {
+            return;
+        }
+        let id = m.id.clone();
+        match self.cycle(m, &token).await {
+            Ok(()) | Err(Halt::Stopped) => {}
+            // A cycle that fails is reported and the next one tries again. Only the operator or the
+            // end date ends a mission.
+            Err(Halt::Failed(e)) => {
+                let next = self.now();
+                let blocked = self.0.db.update_mission(&id, |m| {
+                    m.state = MissionState::Blocked;
+                    m.state_reason = Some(e.to_string());
+                    m.next_run_at = Some(next_slot(m, next));
+                });
+                if let Ok(m) = blocked {
+                    self.log_mission(&m, "orchestrator", "blocked", format!("“{}” cannot continue: {e}", m.title));
+                }
+            }
+        }
+        self.0.running.lock().expect("mission lock").remove(&id);
+    }
+
+    /// Runs one step unless it is done already.
+    async fn step<F: Future<Output = Result<Outcome>>>(
+        &self,
+        m: &Mission,
+        key: &str,
+        role: &str,
+        title: &str,
+        work: F,
+    ) -> Result<Option<Value>, Halt> {
+        if self.0.db.mission(&m.id)?.state != MissionState::Running {
+            return Err(Halt::Stopped);
+        }
+        if let Some(s) = self.0.db.step(&m.id, m.cycle, key)?
+            && matches!(s.status, StepStatus::Done | StepStatus::Skipped)
+        {
+            return Ok((s.status == StepStatus::Done).then_some(s.output));
+        }
+        let started = std::time::Instant::now();
+        let mut s = MissionStep {
+            mission_id: m.id.clone(),
+            cycle: m.cycle,
+            key: key.to_owned(),
+            role: role.to_owned(),
+            title: title.to_owned(),
+            status: StepStatus::Running,
+            output: Value::Null,
+            error: None,
+            started_at: self.now(),
+            finished_at: None,
+        };
+        self.0.db.put_step(&s)?;
+        let result = work.await;
+        // Whatever a step found out after a cancellation is not written down any more.
+        if self.0.db.mission(&m.id)?.state != MissionState::Running {
+            s.status = StepStatus::Interrupted;
+            s.finished_at = Some(self.now());
+            self.0.db.put_step(&s)?;
+            return Err(Halt::Stopped);
+        }
+        let mut a = Activity::new(Stream::Agent, &format!("agent:{role}"), key, title.to_owned(), self.now());
+        a.project_id = Some(m.id.clone());
+        a.duration_ms = Some(started.elapsed().as_millis() as u64);
+        let output = match result {
+            Ok(Outcome::Done(v)) => {
+                s.status = StepStatus::Done;
+                s.output = v.clone();
+                Some(v)
+            }
+            Ok(Outcome::Skipped(why)) => {
+                s.status = StepStatus::Skipped;
+                a.outcome = atlas_domain::Outcome::Skipped;
+                a.message = format!("{title}: skipped, {why}");
+                s.error = Some(why);
+                None
+            }
+            Err(e) => {
+                s.status = StepStatus::Failed;
+                a.outcome = atlas_domain::Outcome::Failed;
+                a.error = Some(e.to_string());
+                s.error = a.error.clone();
+                None
+            }
+        };
+        s.finished_at = Some(self.now());
+        self.0.db.put_step(&s)?;
+        self.log(vec![a]);
+        Ok(output)
+    }
+
+    /// Reserves part of the budget before it is used. What a crashed step reserved stays spent.
+    fn spend(&self, id: &str, change: impl Fn(&mut BudgetUsed)) -> Result<bool> {
+        let mut within = false;
+        self.0.db.update_mission(id, |m| {
+            let mut next = m.used.clone();
+            change(&mut next);
+            let b = &m.budget;
+            within = next.searches <= b.searches
+                && next.documents <= b.documents
+                && next.image_previews <= b.image_previews
+                && next.model_calls <= b.model_calls;
+            if within {
+                m.used = next;
+            }
+        })?;
+        Ok(within)
+    }
+
+    async fn cycle(&self, m: Mission, token: &CancellationToken) -> Result<(), Halt> {
+        let now = self.now();
+        // A cycle that was interrupted keeps its number, so its finished steps are found again.
+        let repeats = self.0.db.steps(&m.id)?.iter().any(|s| s.cycle == m.cycle && s.key == "plan") && !self.is_reported(&m)?;
+        let last = now >= m.ends_at;
+        let m = self
+            .0
+            .db
+            .update_mission(&m.id, |m| {
+                m.cycle += u32::from(!repeats);
+                m.state = MissionState::Running;
+                m.state_reason = None;
+                m.updated_at = now;
+            })
+            .map_err(|_| Halt::Stopped)?;
+        let viewer = Viewer { source_ids: (!m.source_ids.is_empty()).then(|| m.source_ids.clone()), ..Viewer::OPERATOR };
+        // The operator chose the series, so its source is always included.
+        let viewer = match (&m.series_id, viewer.source_ids.clone()) {
+            (Some(s), Some(mut ids)) => {
+                ids.push(self.0.db.series(s)?.source_id);
+                Viewer { source_ids: Some(ids), ..viewer }
+            }
+            _ => viewer,
+        };
+
+        let plan = async { Ok(Outcome::Done(self.plan(&m, last))) };
+        self.step(&m, "plan", "orchestrator", "Planned the cycle", plan).await?;
+
+        let collected = self.step(&m, "collect", "data", "Collected new observations", async { self.collect(&m, &viewer) }).await?;
+        let Some(data) = collected else {
+            return Err(Halt::Failed(AtlasError::Unavailable("the observations could not be read".into())));
+        };
+        let unchanged = m.checkpoint["fingerprint"] == data["fingerprint"];
+        if unchanged && !last {
+            // Nothing new means nothing to think about: no model, no download, no card.
+            self.step(&m, "report", "report", "Compared with the previous cycle", async {
+                Ok(Outcome::Skipped("nothing has changed".into()))
+            })
+            .await?;
+            return self.finish_cycle(&m, m.checkpoint.clone(), last);
+        }
+
+        let series =
+            self.step(&m, "time_series", "time_series", "Assessed the latest change", async { self.assess_change(&m, &viewer) }).await?;
+        let places = self
+            .step(&m, "geospatial", "geospatial", "Looked at events and weather nearby", async { self.assess_surroundings(&m, &viewer) })
+            .await?;
+        let forecast = self
+            .step(&m, "forecast", "forecast", "Compared forecasts with measurements", async { self.assess_forecast(&m, &viewer) })
+            .await?;
+        let image = self.step(&m, "image", "image", "Compared satellite scenes", self.assess_images(&m, &viewer)).await?;
+        let research = self.step(&m, "web_research", "web_research", "Searched reference works", self.look_up(&m)).await?;
+        let parts = json!({"data": data, "time_series": series, "geospatial": places, "forecast": forecast, "image": image, "web_research": research});
+        let checked = self
+            .step(&m, "verification", "verification", "Recalculated every value from the stored data", async {
+                self.verify(&m, &viewer, &parts)
+            })
+            .await?;
+        let notable = is_notable(&parts) || m.cycle == 1 || last;
+        let model = self
+            .step(&m, "model", "analysis", "Asked the selected model for an explanation", self.explain(&m, &viewer, notable, token))
+            .await?;
+        let summary = json!({"parts": parts, "checked": checked, "model": model, "notable": notable});
+        self.step(&m, "graph", "graph", "Updated the research board", async { self.draw(&m, &summary) }).await?;
+        self.step(&m, "report", "report", "Wrote the findings of this cycle", async { self.report(&m, &viewer, &summary, last) }).await?;
+
+        let checkpoint = json!({"fingerprint": data["fingerprint"], "latest": data["latest"], "forecast": parts["forecast"]["next"], "events": data["events"], "scene": parts["image"]["scene_b"]});
+        self.finish_cycle(&m, checkpoint, last)
+    }
+
+    fn is_reported(&self, m: &Mission) -> Result<bool> {
+        Ok(self
+            .0
+            .db
+            .step(&m.id, m.cycle, "report")?
+            .is_some_and(|s| matches!(s.status, StepStatus::Done | StepStatus::Skipped | StepStatus::Failed)))
+    }
+
+    fn finish_cycle(&self, m: &Mission, checkpoint: Value, last: bool) -> Result<(), Halt> {
+        let now = self.now();
+        let mut missed = 0;
+        let m = self
+            .0
+            .db
+            .update_mission(&m.id, |m| {
+                m.checkpoint = checkpoint;
+                m.updated_at = now;
+                if last {
+                    m.state = MissionState::Completed;
+                    m.next_run_at = None;
+                } else {
+                    m.state = MissionState::Waiting;
+                    let next = next_slot(m, now);
+                    if let Some(planned) = m.next_run_at {
+                        missed = ((next - planned).num_seconds() / m.interval_secs as i64 - 1).max(0);
+                    }
+                    m.next_run_at = Some(next);
+                }
+            })
+            .map_err(|_| Halt::Stopped)?;
+        if missed > 0 {
+            self.log_mission(&m, "orchestrator", "missed", format!("{missed} cycle(s) did not run while the application was not running"));
+        }
+        if last {
+            self.log_mission(&m, "orchestrator", "completed", format!("“{}” is completed after {} cycles", m.title, m.cycle));
+        }
+        Ok(())
+    }
+
+    fn plan(&self, m: &Mission, last: bool) -> Value {
+        let mut agents = vec!["data"];
+        if m.series_id.is_some() {
+            agents.extend(["time_series", "forecast"]);
+        }
+        agents.push("geospatial");
+        if m.area.is_some() {
+            agents.push("image");
+        }
+        if m.allow_research {
+            agents.push("web_research");
+        }
+        agents.push("verification");
+        if m.model.is_some() {
+            agents.push("analysis");
+        }
+        agents.extend(["graph", "report"]);
+        json!({"cycle": m.cycle, "final": last, "agents": agents, "network": !self.0.network.is_offline(), "budget_left": {
+            "searches": m.budget.searches.saturating_sub(m.used.searches), "documents": m.budget.documents.saturating_sub(m.used.documents),
+            "image_previews": m.budget.image_previews.saturating_sub(m.used.image_previews), "model_calls": m.budget.model_calls.saturating_sub(m.used.model_calls)}})
+    }
+
+    fn area_filter(m: &Mission, now: Timestamp) -> Option<RecordFilter> {
+        let kinds = [kinds::EARTHQUAKE, kinds::NATURAL_EVENT, "public_alert"].map(str::to_owned).to_vec();
+        m.area.map(|a| RecordFilter {
+            bbox: Some(a),
+            kinds,
+            from: Some(m.starts_at - Duration::days(1)),
+            to: Some(now),
+            limit: Some(100),
+            ..Default::default()
+        })
+    }
+
+    fn collect(&self, m: &Mission, viewer: &Viewer) -> Result<Outcome> {
+        let now = self.now();
+        let mut out = json!({"at": now});
+        if let Some(s) = &m.series_id {
+            let v =
+                self.series(viewer, s, &PointQuery { from: Some(m.starts_at - Duration::days(1)), to: Some(now), ..Default::default() })?;
+            let status = self.status(&self.descriptor(&v.series.source_id)?)?;
+            out["series"] = json!({"id": s, "place": v.series.place, "metric": v.series.metric, "unit": v.series.unit, "values": v.points.len(), "source_state": status.state});
+            out["latest"] = json!(v.points.last());
+        }
+        if let Some(f) = Self::area_filter(m, now) {
+            let list = self.records(viewer, &f)?;
+            out["events"] = list.items.iter().map(|r| json!(format!("{}#{}", r.record.id, r.revision))).collect();
+        }
+        if let Some(a) = m.area {
+            out["scenes"] = json!(self.scene_pair(viewer, a)?.map(|(a, b)| [a.record.id, b.record.id]));
+        }
+        out["fingerprint"] = json!([out["latest"], out["events"], out["scenes"]]);
+        Ok(Outcome::Done(out))
+    }
+
+    fn assess_change(&self, m: &Mission, viewer: &Viewer) -> Result<Outcome> {
+        let Some(s) = &m.series_id else { return Ok(Outcome::Skipped("the mission follows no series".into())) };
+        let q = PointQuery { from: Some(self.now() - Duration::days(60)), to: Some(self.now()), ..Default::default() };
+        let v = self.series(viewer, s, &q)?;
+        match atlas_forecast::detect_change(&v.points, Duration::hours(24), &v.series.unit) {
+            Ok(c) => Ok(Outcome::Done(serde_json::to_value(c).map_err(|e| AtlasError::Internal(e.to_string()))?)),
+            Err(e) => Ok(Outcome::Skipped(e.to_string())),
+        }
+    }
+
+    fn assess_surroundings(&self, m: &Mission, viewer: &Viewer) -> Result<Outcome> {
+        let position = match (&m.series_id, m.area) {
+            (Some(s), _) => {
+                let s = self.0.db.series(s)?;
+                s.lon.zip(s.lat).map(|(x, y)| [x, y])
+            }
+            (None, Some(a)) => Some(Geometry::Polygon(vec![vec![[a.west, a.south], [a.east, a.north]]]).center()),
+            _ => None,
+        };
+        let known: Vec<String> =
+            m.checkpoint["events"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+        let mut events = Vec::new();
+        if let Some(f) = Self::area_filter(m, self.now()) {
+            for r in self.records(viewer, &f)?.items {
+                if known.contains(&format!("{}#{}", r.record.id, r.revision)) {
+                    continue;
+                }
+                let d = position.zip(r.record.geometry.as_ref()).map(|(p, g)| (haversine_km(p, g.center()) * 10.0).round() / 10.0);
+                events.push(json!({"record_id": r.record.id, "revision": r.revision, "title": r.record.title, "time": r.record.event_time, "value": r.record.value, "distance_km": d}));
+            }
+        }
+        let weather = position.map(|p| self.weather_at(viewer, p, None)).transpose()?.unwrap_or_default();
+        Ok(Outcome::Done(json!({"new_events": events, "weather": weather})))
+    }
+
+    fn assess_forecast(&self, m: &Mission, viewer: &Viewer) -> Result<Outcome> {
+        let Some(s) = &m.series_id else { return Ok(Outcome::Skipped("the mission follows no series".into())) };
+        let f = self.forecast(viewer, s, 24, None)?;
+        let latest = f.observed.points.last().copied();
+        // Was today's value inside the range that was predicted in the previous cycle?
+        let previous: Option<Point> = serde_json::from_value(m.checkpoint["forecast"].clone()).ok();
+        let outside = previous.zip(latest).and_then(|(p, l)| {
+            let near = (l.at - p.at).abs() <= Duration::minutes(90);
+            Some(near && (l.value < p.p10? || l.value > p.p90?))
+        });
+        let due = self.now() + Duration::seconds(m.interval_secs as i64);
+        let next = f.local.as_ref().and_then(|l| l.points.iter().min_by_key(|p| (p.at - due).abs()).copied());
+        let day = |points: &[Point]| points.iter().filter(|p| p.at <= self.now() + Duration::hours(24)).max_by_key(|p| p.at).copied();
+        let official = f.official.first();
+        if f.local.is_none() && official.is_none() {
+            return Ok(Outcome::Skipped(f.local_unavailable.unwrap_or_else(|| "no forecast is available".into())));
+        }
+        Ok(Outcome::Done(json!({
+            "next": next,
+            "previous": previous,
+            "outside_previous_range": outside,
+            "local_in_24h": f.local.as_ref().and_then(|l| day(&l.points)),
+            "local_model": f.local.as_ref().map(|l| &l.model),
+            "local_mae": f.local.as_ref().map(|l| l.performance.overall.mae),
+            "official_in_24h": official.and_then(|o| day(&o.points)),
+            "official_issued": official.and_then(|o| o.points.first()).and_then(|p| p.issued),
+            "official_mae": official.and_then(|o| o.evaluation.scores.as_ref()).map(|s| s.overall.mae),
+        })))
+    }
+
+    async fn assess_images(&self, m: &Mission, viewer: &Viewer) -> Result<Outcome> {
+        let Some(area) = m.area else { return Ok(Outcome::Skipped("the mission has no area".into())) };
+        let Some((a, b)) = self.scene_pair(viewer, area)? else {
+            return Ok(Outcome::Skipped("no pair of clear scenes is stored for the area".into()));
+        };
+        if m.checkpoint["scene"] == json!(b.record.source_key) {
+            return Ok(Outcome::Skipped("there is no newer scene".into()));
+        }
+        if self.0.network.is_offline() {
+            return Ok(Outcome::Skipped("network use is switched off".into()));
+        }
+        if !self.spend(&m.id, |u| u.image_previews += 2)? {
+            return Ok(Outcome::Skipped("the image budget is used up".into()));
+        }
+        let c = self.water_change(viewer, &a.record.id, &b.record.id, Some(area)).await?;
+        let mut v = serde_json::to_value(&c).map_err(|e| AtlasError::Internal(e.to_string()))?;
+        v.as_object_mut().map(|o| o.remove("raster"));
+        v["records"] = json!([a.record.id, b.record.id]);
+        Ok(Outcome::Done(v))
+    }
+
+    async fn look_up(&self, m: &Mission) -> Result<Outcome> {
+        if !m.allow_research {
+            return Ok(Outcome::Skipped("the mission may not use external services".into()));
+        }
+        // Background knowledge does not change from hour to hour.
+        if m.cycle != 1 {
+            return Ok(Outcome::Skipped("the background was looked up in the first cycle".into()));
+        }
+        if self.0.network.is_offline() {
+            return Ok(Outcome::Skipped("network use is switched off".into()));
+        }
+        let query = match &m.series_id {
+            Some(s) => self.0.db.series(s)?.place,
+            None => m.title.clone(),
+        };
+        let limit = 3u32.min(m.budget.documents.saturating_sub(m.used.documents));
+        if limit == 0 || !self.spend(&m.id, |u| u.searches += 1)? {
+            return Ok(Outcome::Skipped("the research budget is used up".into()));
+        }
+        let (documents, bytes) = self.search_references(&query, limit).await?;
+        let n = documents.len() as u32;
+        self.0.db.update_mission(&m.id, |m| {
+            m.used.documents += n;
+            m.used.download_bytes += bytes;
+        })?;
+        Ok(Outcome::Done(json!({"query": query, "documents": documents})))
+    }
+
+    /// Reads the stored values again and repeats the arithmetic. A difference is reported, not
+    /// repaired.
+    fn verify(&self, m: &Mission, viewer: &Viewer, parts: &Value) -> Result<Outcome> {
+        let mut checks = Vec::new();
+        let mut check = |what: String, ok: bool| checks.push(json!({"check": what, "ok": ok}));
+        if let Some(s) = &m.series_id {
+            let v = self.series(
+                viewer,
+                s,
+                &PointQuery { from: Some(m.starts_at - Duration::days(60)), to: Some(self.now()), ..Default::default() },
+            )?;
+            let latest: Option<Point> = serde_json::from_value(parts["data"]["latest"].clone()).ok();
+            if let Some(l) = latest {
+                check(
+                    format!("the value of {} is stored as reported", l.at.format("%Y-%m-%d %H:%M UTC")),
+                    v.points.iter().any(|p| p.at == l.at && p.value == l.value),
+                );
+            }
+            let c = &parts["time_series"];
+            if let (Some(change), Some(at), Some(w), Some(value)) = (
+                c["change"].as_f64(),
+                c["at"].as_str().and_then(|t| t.parse::<Timestamp>().ok()),
+                c["window_secs"].as_i64(),
+                c["latest"].as_f64(),
+            ) {
+                let start = at - Duration::seconds(w);
+                let before = v.points.iter().min_by_key(|p| (p.at - start).abs()).filter(|p| (p.at - start).abs() <= Duration::minutes(30));
+                if let Some(b) = before {
+                    check(format!("{value} − {} = {change}", b.value), (value - b.value - change).abs() < 0.51);
+                }
+            }
+        }
+        for e in parts["geospatial"]["new_events"].as_array().into_iter().flatten() {
+            let id = e["record_id"].as_str().unwrap_or_default();
+            check(format!("{id} is stored"), self.0.db.record(id).is_ok());
+        }
+        let ok = checks.iter().all(|c| c["ok"] == true);
+        Ok(Outcome::Done(json!({"verified": ok, "checks": checks})))
+    }
+
+    async fn explain(&self, m: &Mission, viewer: &Viewer, notable: bool, token: &CancellationToken) -> Result<Outcome> {
+        let Some(model) = &m.model else { return Ok(Outcome::Skipped("no model is selected".into())) };
+        if !notable {
+            return Ok(Outcome::Skipped("nothing notable to explain".into()));
+        }
+        let left = m.budget.model_calls.saturating_sub(self.0.db.mission(&m.id)?.used.model_calls).min(6);
+        if left < 2 || !self.spend(&m.id, |u| u.model_calls += left)? {
+            return Ok(Outcome::Skipped("the model budget is used up".into()));
+        }
+        let (provider, name) = self.resolve_model(Some(model))?;
+        let subject = match &m.series_id {
+            Some(s) => {
+                let s = self.0.db.series(s)?;
+                format!("the {} at {} (series_id `{}`)", s.metric.replace('_', " "), s.place, s.id)
+            }
+            None => format!("the area of the mission “{}”", m.title),
+        };
+        let task = Task {
+            question: format!(
+                "Describe in at most four sentences how {subject} developed over the last 24 hours and what the forecasts say. Name what is uncertain."
+            ),
+            system_context: format!(
+                "Current time: {}. Objective of the research: {}",
+                self.now().format("%Y-%m-%d %H:%M UTC"),
+                m.objective
+            ),
+            model: name,
+            language: "English".into(),
+        };
+        let budget = Budget { max_model_calls: left, max_seconds: 900, ..Budget::default() };
+        let host = self.tool_host(ai::narrowed(viewer, provider.info().processing));
+        let r = atlas_ai::run(provider.as_ref(), &host, &task, &budget, token, &mut |_| {}).await;
+        let made = r.steps.iter().filter(|s| s.kind == atlas_ai::StepKind::Model).count() as u32;
+        // Gives back what was reserved and not used.
+        let _ = self.0.db.update_mission(&m.id, |m| m.used.model_calls -= left.saturating_sub(made).min(m.used.model_calls));
+        match &r.stop_reason {
+            StopReason::Failed(e) => Err(AtlasError::Unavailable(e.to_string())),
+            StopReason::Cancelled => Ok(Outcome::Skipped("cancelled".into())),
+            _ if r.answer.trim().is_empty() => Err(AtlasError::Unavailable(format!("the model gave no answer ({})", ai::stop_text(&r)))),
+            _ => Ok(Outcome::Done(
+                json!({"text": r.answer, "verdict": r.verification.verdict, "supported": r.verification.verdict == Verdict::Supported,
+                "model": model, "tools": r.evidence.iter().map(|e| &e.tool).collect::<Vec<_>>(), "input_tokens": r.usage.input_tokens, "output_tokens": r.usage.output_tokens}),
+            )),
+        }
+    }
+
+    /// Cards have fixed ids per cycle, so a repeated step replaces its own cards.
+    fn draw(&self, m: &Mission, s: &Value) -> Result<Outcome> {
+        if s["notable"] != true {
+            return Ok(Outcome::Skipped("nothing notable to add".into()));
+        }
+        let (now, parts) = (self.now(), &s["parts"]);
+        let column = self
+            .0
+            .db
+            .board(&m.board_id)?
+            .nodes
+            .iter()
+            .filter(|n| n.id.starts_with(&m.id) && n.id.ends_with("-series") && n.id != format!("{}-{}-series", m.id, m.cycle))
+            .count() as f64;
+        let x = column * 330.0;
+        let card = |key: &str, node_type, class, title: String, body: String, y: f64, data: Value, role: &str| BoardNode {
+            id: format!("{}-{}-{key}", m.id, m.cycle),
+            board_id: m.board_id.clone(),
+            node_type,
+            class,
+            title,
+            body,
+            x,
+            y,
+            width: None,
+            height: None,
+            parent_id: None,
+            record_id: None,
+            record_revision: None,
+            record: None,
+            source_id: None,
+            data,
+            created_by: format!("agent:{role}"),
+            created_at: now,
+            updated_at: now,
+        };
+        let mut nodes = Vec::new();
+        let mut edges = Vec::new();
+        let link = |from: &BoardNode, to: &BoardNode, relation, status, why: &str| BoardEdge {
+            id: format!("{}>{}", from.id, to.id),
+            ..edge(&m.board_id, &from.id, &to.id, relation, status, why.to_owned(), "agent:graph", now)
+        };
+        let latest = &parts["data"]["latest"];
+        if let Some(v) = latest["value"].as_f64() {
+            let info = &parts["data"]["series"];
+            let unit = info["unit"].as_str().unwrap_or_default();
+            let mut series = card(
+                "series",
+                NodeType::Measurement,
+                EvidenceClass::Observation,
+                format!("{}: {v} {unit}", info["place"].as_str().unwrap_or_default()),
+                format!("Measured {}", latest["at"].as_str().unwrap_or_default()),
+                0.0,
+                json!({"series_id": m.series_id, "point": latest}),
+                "data",
+            );
+            series.source_id = m.series_id.as_ref().and_then(|s| self.0.db.series(s).ok()).map(|s| s.source_id);
+            if let Some(text) = parts["time_series"]["sentence"].as_str() {
+                let c = card(
+                    "change",
+                    NodeType::Calculation,
+                    EvidenceClass::Calculation,
+                    "Change over 24 hours".into(),
+                    text.to_owned(),
+                    200.0,
+                    parts["time_series"].clone(),
+                    "time_series",
+                );
+                edges.push(link(&c, &series, Relation::CalculatedFrom, EvidenceStatus::Computed, "Computed from the stored measurements"));
+                nodes.push(c);
+            }
+            if parts["forecast"].is_object() {
+                let f = &parts["forecast"];
+                let mut body = String::new();
+                for (name, p, mae) in [
+                    ("Official forecast", &f["official_in_24h"], &f["official_mae"]),
+                    ("Local statistical forecast", &f["local_in_24h"], &f["local_mae"]),
+                ] {
+                    if let Some(v) = p["value"].as_f64() {
+                        let _ = write!(body, "{name} for {}: {v:.1} {unit}", p["at"].as_str().unwrap_or_default());
+                        if let Some(e) = mae.as_f64() {
+                            let _ = write!(body, " (mean error so far {e:.1} {unit})");
+                        }
+                        body.push('\n');
+                    }
+                }
+                let c = card(
+                    "forecast",
+                    NodeType::Forecast,
+                    EvidenceClass::Calculation,
+                    "Next 24 hours".into(),
+                    body,
+                    400.0,
+                    f.clone(),
+                    "forecast",
+                );
+                let contradicts = f["outside_previous_range"] == true;
+                edges.push(if contradicts {
+                    link(
+                        &series,
+                        &c,
+                        Relation::Contradicts,
+                        EvidenceStatus::Contradictory,
+                        "The measured value lies outside the range predicted in the previous cycle",
+                    )
+                } else {
+                    link(&c, &series, Relation::CalculatedFrom, EvidenceStatus::Computed, "Continues the stored measurements")
+                });
+                nodes.push(c);
+            }
+            nodes.insert(0, series);
+        }
+        if parts["image"].is_object() {
+            let i = &parts["image"];
+            let n = |k: &str| i[k].as_f64().unwrap_or(0.0);
+            let body = format!(
+                "Water gained: {:.1} km², lost: {:.1} km², in {:.0} km² that are clear in both scenes. {}\n{}",
+                n("gained_km2"),
+                n("lost_km2"),
+                n("compared_km2"),
+                limits(i),
+                i["attribution"].as_str().unwrap_or_default()
+            );
+            nodes.push(card(
+                "image",
+                NodeType::SatelliteImage,
+                EvidenceClass::Calculation,
+                "Water surface in two satellite scenes".into(),
+                body,
+                600.0,
+                i.clone(),
+                "image",
+            ));
+        }
+        if let Some(text) = s["model"]["text"].as_str() {
+            let supported = s["model"]["supported"] == true;
+            let c = card(
+                "model",
+                NodeType::Finding,
+                EvidenceClass::ModelExplanation,
+                if supported { "Explanation by the model".into() } else { "Explanation by the model (not confirmed)".into() },
+                text.to_owned(),
+                800.0,
+                json!({"verdict": s["model"]["verdict"], "model": s["model"]["model"]}),
+                "analysis",
+            );
+            if let Some(series) = nodes.first() {
+                edges.push(link(
+                    &c,
+                    series,
+                    Relation::RefersTo,
+                    if supported { EvidenceStatus::Computed } else { EvidenceStatus::Unconfirmed },
+                    "Written by a language model from tool results",
+                ));
+            }
+            nodes.push(c);
+        }
+        for (i, d) in parts["web_research"]["documents"].as_array().into_iter().flatten().enumerate() {
+            let text = |k: &str| d[k].as_str().unwrap_or_default().to_owned();
+            nodes.push(card(
+                &format!("doc{i}"),
+                NodeType::Document,
+                EvidenceClass::OriginalEvidence,
+                text("title"),
+                format!("{}\n{}", text("excerpt"), text("url")),
+                1000.0 + 180.0 * i as f64,
+                d.clone(),
+                "web_research",
+            ));
+        }
+        self.0.db.put_board_items(&nodes, &edges, now)?;
+        for e in parts["geospatial"]["new_events"].as_array().into_iter().flatten().take(5) {
+            if let Some(id) = e["record_id"].as_str() {
+                self.pin_record(&m.board_id, id, [x - 340.0, 200.0], "agent:geospatial")?;
+            }
+        }
+        Ok(Outcome::Done(json!({"cards": nodes.len(), "connections": edges.len()})))
+    }
+
+    fn report(&self, m: &Mission, viewer: &Viewer, s: &Value, last: bool) -> Result<Outcome> {
+        let parts = &s["parts"];
+        let verified = s["checked"]["verified"] == true;
+        let mut written = 0;
+        let mut add = |key: &str, title: String, text: String, class: &str, notable: bool, verified: bool, evidence: Vec<String>| {
+            written += 1;
+            let f = Finding {
+                id: format!("{}-{}-{key}", m.id, m.cycle),
+                mission_id: m.id.clone(),
+                cycle: m.cycle,
+                at: self.now(),
+                title,
+                text,
+                class: class.into(),
+                notable,
+                verified,
+                evidence,
+            };
+            self.0.db.add_finding(&f)
+        };
+        let series: Vec<String> = m.series_id.iter().cloned().collect();
+        if let Some(text) = parts["time_series"]["sentence"].as_str() {
+            let unusual = is_unusual(&parts["time_series"]);
+            add(
+                "change",
+                if unusual { "Unusual change" } else { "Development" }.into(),
+                text.to_owned(),
+                "calculation",
+                unusual,
+                verified,
+                series.clone(),
+            )?;
+        }
+        if parts["forecast"]["outside_previous_range"] == true {
+            let (p, l) = (&parts["forecast"]["previous"], &parts["data"]["latest"]);
+            let text = format!(
+                "Measured {} at {}, expected between {} and {}.",
+                l["value"],
+                l["at"].as_str().unwrap_or_default(),
+                p["p10"],
+                p["p90"]
+            );
+            add("contradiction", "Measurement outside the predicted range".into(), text, "contradiction", true, verified, series.clone())?;
+        }
+        for (i, e) in parts["geospatial"]["new_events"].as_array().into_iter().flatten().enumerate().take(10) {
+            let distance = e["distance_km"].as_f64().map(|d| format!(", {d} km away")).unwrap_or_default();
+            let text = format!(
+                "{} at {}{distance}. Closeness in time and place alone says nothing about a connection.",
+                e["title"].as_str().unwrap_or_default(),
+                e["time"].as_str().unwrap_or_default()
+            );
+            add(
+                &format!("event{i}"),
+                "New event in the area".into(),
+                text,
+                "observation",
+                true,
+                verified,
+                e["record_id"].as_str().map(str::to_owned).into_iter().collect(),
+            )?;
+        }
+        if let Some(gained) = parts["image"]["gained_km2"].as_f64() {
+            let lost = parts["image"]["lost_km2"].as_f64().unwrap_or(0.0);
+            let records =
+                parts["image"]["records"].as_array().into_iter().flatten().filter_map(|r| r.as_str().map(str::to_owned)).collect();
+            add(
+                "image",
+                "Water surface in satellite scenes".into(),
+                format!("Between the two newest clear scenes, {gained:.1} km² of water were gained and {lost:.1} km² lost."),
+                "calculation",
+                false,
+                true,
+                records,
+            )?;
+        }
+        if let Some(text) = s["model"]["text"].as_str() {
+            add(
+                "model",
+                "Explanation by the model".into(),
+                text.to_owned(),
+                "hypothesis",
+                false,
+                s["model"]["supported"] == true,
+                series.clone(),
+            )?;
+        }
+        if last {
+            let text = self.final_report(m, viewer)?;
+            add("final", format!("Final report: {}", m.title), text, "observation", true, verified, series)?;
+        }
+        Ok(Outcome::Done(json!({"findings": written})))
+    }
+
+    fn final_report(&self, m: &Mission, viewer: &Viewer) -> Result<String> {
+        let mut t = format!(
+            "Observed from {} to {} in {} cycles.",
+            m.starts_at.format("%Y-%m-%d %H:%M UTC"),
+            self.now().format("%Y-%m-%d %H:%M UTC"),
+            m.cycle
+        );
+        if let Some(s) = &m.series_id {
+            let v = self.series(viewer, s, &PointQuery { from: Some(m.starts_at), to: Some(self.now()), ..Default::default() })?;
+            let by = |a: Point, b: Point, low: bool| if (b.value < a.value) == low { b } else { a };
+            if let (Some(first), Some(last)) = (v.points.first(), v.points.last()) {
+                let low = v.points.iter().copied().reduce(|a, b| by(a, b, true)).unwrap_or(*first);
+                let high = v.points.iter().copied().reduce(|a, b| if b.value > a.value { b } else { a }).unwrap_or(*first);
+                let u = &v.series.unit;
+                let _ = write!(
+                    t,
+                    "\n{} ({}): {} {u} at the start, {} {u} at the end; lowest {} {u} on {}, highest {} {u} on {}; {} measurements.",
+                    v.series.place,
+                    v.series.metric.replace('_', " "),
+                    first.value,
+                    last.value,
+                    low.value,
+                    low.at.format("%Y-%m-%d %H:%M UTC"),
+                    high.value,
+                    high.at.format("%Y-%m-%d %H:%M UTC"),
+                    v.points.len()
+                );
+            }
+        }
+        let f = self.0.db.findings(&m.id)?;
+        let n = |c: &str| f.iter().filter(|f| f.class == c).count();
+        let _ = write!(
+            t,
+            "\nFindings: {} observations, {} calculations, {} contradictions, {} unconfirmed explanations.",
+            n("observation"),
+            n("calculation"),
+            n("contradiction"),
+            f.iter().filter(|f| f.class == "hypothesis" && !f.verified).count()
+        );
+        let u = self.0.db.mission(&m.id)?.used;
+        let _ = write!(
+            t,
+            "\nUsed: {} searches, {} documents, {} image reads, {} model calls, no external costs.",
+            u.searches, u.documents, u.image_previews, u.model_calls
+        );
+        Ok(t)
+    }
+}
+
+/// The next planned time after `now`. Cycles missed while the application was off are not made up
+/// for: their data has been overtaken.
+fn next_slot(m: &Mission, now: Timestamp) -> Timestamp {
+    let step = m.interval_secs.max(1) as i64;
+    let passed = (now - m.starts_at).num_seconds().max(0) / step;
+    (m.starts_at + Duration::seconds((passed + 1) * step)).min(m.ends_at.max(now + Duration::seconds(1)))
+}
+
+/// A picture is never quoted without what it cannot show.
+fn limits(image: &Value) -> String {
+    image["limitations"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")
+}
+
+fn is_unusual(change: &Value) -> bool {
+    serde_json::from_value(change["class"].clone())
+        .is_ok_and(|c: ChangeClass| matches!(c, ChangeClass::UnusualRise | ChangeClass::UnusualFall))
+}
+
+fn is_notable(parts: &Value) -> bool {
+    is_unusual(&parts["time_series"])
+        || parts["forecast"]["outside_previous_range"] == true
+        || parts["image"].is_object()
+        || parts["geospatial"]["new_events"].as_array().is_some_and(|e| !e.is_empty())
+}

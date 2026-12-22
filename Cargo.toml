@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/domain", "crates/connector", "crates/storage", "crates/forecast", "crates/ai", "connectors/usgs-earthquakes", "connectors/pegelonline", "connectors/avinor", "connectors/dwd-uvi", "connectors/noaa-gfs", "connectors/sentinel2", "connectors/generic"]
+members = ["crates/domain", "crates/connector", "crates/storage", "crates/forecast", "crates/ai", "crates/core", "crates/api", "apps/atlas", "apps/mcp", "examples/standalone-connector", "connectors/usgs-earthquakes", "connectors/pegelonline", "connectors/avinor", "connectors/dwd-uvi", "connectors/noaa-gfs", "connectors/sentinel2", "connectors/generic"]
 exclude = ["apps/desktop/src-tauri"]
 
 [workspace.package]
@@ -18,6 +18,7 @@ atlas-forecast = { path = "crates/forecast" }
 atlas-ai = { path = "crates/ai" }
 atlas-core = { path = "crates/core" }
 atlas-api = { path = "crates/api" }
+atlas-mcp = { path = "apps/mcp" }
 atlas-connector-usgs = { path = "connectors/usgs-earthquakes" }
 atlas-connector-pegelonline = { path = "connectors/pegelonline" }
 atlas-connector-avinor = { path = "connectors/avinor" }

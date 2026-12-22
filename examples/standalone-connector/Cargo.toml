@@ -1,0 +1,16 @@
+[package]
+name = "standalone-connector"
+description = "Uses one Atlas connector without the rest of the application"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+atlas-connector.workspace = true
+atlas-connector-sentinel2.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,12 @@
+{
+  "name": "atlas-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "mcp": "node mcp.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/sdk": "1.32.3"
+  }
+}

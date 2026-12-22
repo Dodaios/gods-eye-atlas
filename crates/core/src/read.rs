@@ -1,0 +1,455 @@
+//! Every way to read data. Each function takes a [`Viewer`]; there is no unfiltered variant.
+
+use crate::{Atlas, AtlasError, Result};
+use atlas_domain::*;
+use atlas_storage::{Bin, PointQuery, RecordHit, RecordQuery};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+
+/// Who is reading, and which sources they were granted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Viewer {
+    pub audience: Audience,
+    /// `None` means every source the audience may see.
+    pub source_ids: Option<Vec<String>>,
+    /// Boards hold the operator's own notes, which no source policy covers.
+    pub boards: bool,
+}
+
+impl Viewer {
+    pub const OPERATOR: Viewer = Viewer { audience: Audience::Operator, source_ids: None, boards: true };
+
+    /// Boards are included for people and for models on the operator's own machines.
+    pub fn new(audience: Audience) -> Self {
+        Viewer { audience, source_ids: None, boards: matches!(audience, Audience::Operator | Audience::Member | Audience::LocalAi) }
+    }
+}
+
+/// How the past is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TimeBasis {
+    /// The present state.
+    Current,
+    /// What this installation knew at that time, including values that were corrected later.
+    Knowledge,
+    /// Before this installation started recording: events in the order they happened, with today's
+    /// values. It does not show what was known then.
+    EventChronology,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct RecordFilter {
+    pub kinds: Vec<String>,
+    pub source_ids: Vec<String>,
+    pub bbox: Option<BBox>,
+    /// Earliest event time.
+    pub from: Option<Timestamp>,
+    /// Latest event time.
+    pub to: Option<Timestamp>,
+    /// Only what is valid at this time.
+    pub valid_at: Option<Timestamp>,
+    /// Shows the state of this earlier time.
+    pub as_of: Option<Timestamp>,
+    pub min_value: Option<f64>,
+    pub max_value: Option<f64>,
+    pub text: Option<String>,
+    pub limit: Option<usize>,
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct RecordView {
+    #[serde(flatten)]
+    pub record: Record,
+    pub revision: u32,
+    /// When this revision became known here.
+    pub known_from: Timestamp,
+    /// When the provider last confirmed it.
+    pub verified_at: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct Attribution {
+    pub source_id: String,
+    pub name: String,
+    pub text: String,
+    pub url: Option<String>,
+    pub license: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct RecordList {
+    pub items: Vec<RecordView>,
+    /// Pass as `cursor` to continue; `null` at the end.
+    pub next: Option<String>,
+    pub time_basis: TimeBasis,
+    pub attribution: Vec<Attribution>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct LayerView {
+    #[serde(flatten)]
+    pub spec: LayerSpec,
+    pub source_id: String,
+    pub source_name: String,
+    pub state: SourceState,
+    pub coverage: Coverage,
+    pub simulated: bool,
+}
+
+/// Why a layer looks the way it does. An empty map is never left unexplained.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LayerNote {
+    Data,
+    /// The source works and reports nothing for this view.
+    NoEvents,
+    /// The view lies outside the area the source covers.
+    NoCoverage,
+    SourceUnavailable,
+    AwaitingFirstRefresh,
+    SourceDisabled,
+    /// Nothing was stored for that time.
+    NoHistory,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct LayerData {
+    /// Always `FeatureCollection`.
+    pub r#type: &'static str,
+    pub features: Vec<Value>,
+    pub layer_id: String,
+    pub state: SourceState,
+    pub note: LayerNote,
+    pub time_basis: TimeBasis,
+    /// Totals per cell instead of single features, because there are too many to draw.
+    pub binned: bool,
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct LayerQuery {
+    pub at: Option<Timestamp>,
+    pub bbox: Option<BBox>,
+    /// Overrides the layer's own time window.
+    pub window_hours: Option<u32>,
+    pub min_value: Option<f64>,
+    /// More features than this are summarised into cells.
+    pub limit: Option<usize>,
+    /// Cell size in degrees for the summary.
+    pub cell: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct SeriesView {
+    pub series: Series,
+    pub points: Vec<Point>,
+    pub time_basis: TimeBasis,
+    pub attribution: Vec<Attribution>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct GridView {
+    #[serde(flatten)]
+    pub grid: Grid,
+    /// Row by row from the north-west corner; missing cells are `null`.
+    pub values: Vec<Option<f32>>,
+    pub attribution: Vec<Attribution>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct WeatherValue {
+    pub metric: String,
+    pub label: String,
+    pub value: f64,
+    pub unit: String,
+    pub valid_at: Timestamp,
+    pub issued: Timestamp,
+    pub source_id: String,
+}
+
+const MAX_FEATURES: usize = 5_000;
+
+impl Atlas {
+    pub fn may_see(&self, viewer: &Viewer, source_id: &str) -> bool {
+        self.entry(source_id).is_ok_and(|e| {
+            e.connector.descriptor().policy.permits(viewer.audience).is_ok()
+                && viewer.source_ids.as_ref().is_none_or(|ids| ids.iter().any(|i| i == source_id))
+        })
+    }
+
+    fn visible_sources(&self, viewer: &Viewer) -> Vec<SourceDescriptor> {
+        let all = self.entries().into_iter().map(|e| e.connector.descriptor().clone());
+        all.filter(|d| self.may_see(viewer, &d.id)).collect()
+    }
+
+    pub(crate) fn check(&self, viewer: &Viewer, source_id: &str) -> Result<SourceDescriptor> {
+        let d = self.descriptor(source_id)?;
+        d.policy.permits(viewer.audience)?;
+        if !self.may_see(viewer, source_id) {
+            return Err(AtlasError::Forbidden(format!("no access to the source {source_id}")));
+        }
+        Ok(d)
+    }
+
+    pub fn attribution(&self, source_ids: impl IntoIterator<Item = String>) -> Vec<Attribution> {
+        let ids: std::collections::BTreeSet<_> = source_ids.into_iter().collect();
+        let of = |id: String| {
+            let d = self.descriptor(&id).ok()?;
+            Some(Attribution {
+                source_id: id,
+                name: d.name,
+                text: d.license.attribution,
+                url: d.license.attribution_url,
+                license: d.license.name,
+            })
+        };
+        ids.into_iter().filter_map(of).collect()
+    }
+
+    /// Before the first recorded revision nobody can say what was known, only what had happened.
+    fn time_basis(&self, as_of: Option<Timestamp>) -> Result<TimeBasis> {
+        Ok(match as_of {
+            None => TimeBasis::Current,
+            Some(t) if self.0.db.knowledge_since()?.is_some_and(|k| t >= k) => TimeBasis::Knowledge,
+            Some(_) => TimeBasis::EventChronology,
+        })
+    }
+
+    fn storage_query(&self, viewer: &Viewer, f: &RecordFilter) -> Result<(RecordQuery, TimeBasis)> {
+        let basis = self.time_basis(f.as_of)?;
+        let inside = matches!(viewer.audience, Audience::Operator | Audience::Member);
+        // A filter on a field that is withheld would reveal it one comparison at a time.
+        let reveals = |d: &SourceDescriptor| {
+            let hidden = |name: &str| d.policy.approved_fields.as_ref().is_some_and(|a| !a.iter().any(|x| x == name));
+            !inside && ((f.min_value.is_some() || f.max_value.is_some()) && hidden("value") || f.text.is_some() && hidden("summary"))
+        };
+        let wanted = |d: &SourceDescriptor| f.source_ids.is_empty() || f.source_ids.contains(&d.id);
+        let ids = self.visible_sources(viewer).into_iter().filter(|d| wanted(d) && !reveals(d)).map(|d| d.id).collect();
+        let to = if basis == TimeBasis::EventChronology { f.to.into_iter().chain(f.as_of).min() } else { f.to };
+        let q = RecordQuery {
+            kinds: f.kinds.clone(),
+            source_ids: Some(ids),
+            bbox: f.bbox,
+            from: f.from,
+            to,
+            valid_at: f.valid_at,
+            as_of: f.as_of.filter(|_| basis == TimeBasis::Knowledge),
+            min_value: f.min_value,
+            max_value: f.max_value,
+            text: f.text.clone().filter(|t| !t.trim().is_empty()),
+            include_withdrawn: false,
+            limit: f.limit,
+            cursor: f.cursor.clone(),
+        };
+        Ok((q, basis))
+    }
+
+    fn view(&self, viewer: &Viewer, hit: RecordHit) -> Result<RecordView> {
+        let policy = self.descriptor(&hit.record.source_id)?.policy;
+        Ok(RecordView {
+            record: policy.project(viewer.audience, hit.record)?,
+            revision: hit.revision,
+            known_from: hit.known_from,
+            verified_at: hit.verified_at,
+        })
+    }
+
+    pub fn records(&self, viewer: &Viewer, f: &RecordFilter) -> Result<RecordList> {
+        let (q, time_basis) = self.storage_query(viewer, f)?;
+        let page = self.0.db.query_records(&q)?;
+        let items = page.items.into_iter().map(|h| self.view(viewer, h)).collect::<Result<Vec<_>>>()?;
+        let attribution = self.attribution(items.iter().map(|i| i.record.source_id.clone()));
+        Ok(RecordList { items, next: page.next, time_basis, attribution })
+    }
+
+    pub fn count(&self, viewer: &Viewer, f: &RecordFilter) -> Result<u64> {
+        Ok(self.0.db.count_records(&self.storage_query(viewer, f)?.0)?)
+    }
+
+    pub fn bins(&self, viewer: &Viewer, f: &RecordFilter, cell: f64) -> Result<Vec<Bin>> {
+        Ok(self.0.db.bin_records(&self.storage_query(viewer, f)?.0, cell)?)
+    }
+
+    pub fn record(&self, viewer: &Viewer, id: &str) -> Result<RecordView> {
+        let hit = self.0.db.record(id)?;
+        self.check(viewer, &hit.record.source_id)?;
+        self.view(viewer, hit)
+    }
+
+    pub fn revisions(&self, viewer: &Viewer, id: &str) -> Result<Vec<Revision>> {
+        let policy = self.check(viewer, &self.0.db.record(id)?.record.source_id)?.policy;
+        let revisions = self.0.db.revisions(id)?;
+        let show = |r: Revision| {
+            // Names of withheld fields are withheld as well.
+            let record = policy.project(viewer.audience, r.record)?;
+            let changed = match &policy.approved_fields {
+                Some(f) if !matches!(viewer.audience, Audience::Operator | Audience::Member) => {
+                    r.changed.into_iter().filter(|c| f.contains(c)).collect()
+                }
+                _ => r.changed,
+            };
+            Ok(Revision { record, changed, ..r })
+        };
+        revisions.into_iter().map(show).collect()
+    }
+
+    pub fn layers(&self, viewer: &Viewer) -> Result<Vec<LayerView>> {
+        let mut out = Vec::new();
+        for d in self.visible_sources(viewer) {
+            let state = self.status(&d)?.state;
+            for spec in d.layers {
+                out.push(LayerView {
+                    spec,
+                    source_id: d.id.clone(),
+                    source_name: d.name.clone(),
+                    state,
+                    coverage: d.coverage.clone(),
+                    simulated: d.simulated,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn layer_data(&self, viewer: &Viewer, layer_id: &str, q: &LayerQuery) -> Result<LayerData> {
+        let d = self.visible_sources(viewer).into_iter().find(|d| d.layers.iter().any(|l| l.id == layer_id));
+        let d = d.ok_or_else(|| AtlasError::NotFound(format!("layer {layer_id}")))?;
+        let spec = d.layers.iter().find(|l| l.id == layer_id).cloned().expect("found above");
+        let at = q.at.unwrap_or_else(|| self.now());
+        let window = q.window_hours.or(spec.window_hours);
+        let f = RecordFilter {
+            kinds: vec![spec.kind.clone()],
+            source_ids: vec![d.id.clone()],
+            bbox: q.bbox,
+            from: window.map(|h| at - Duration::hours(i64::from(h))),
+            to: window.map(|_| at),
+            valid_at: window.is_none().then_some(at),
+            as_of: q.at,
+            min_value: q.min_value,
+            ..Default::default()
+        };
+        let time_basis = self.time_basis(q.at)?;
+        let total = self.count(viewer, &f)?;
+        let limit = q.limit.unwrap_or(MAX_FEATURES).clamp(1, MAX_FEATURES);
+        let binned = total > limit as u64;
+        let features = if binned {
+            let bins = self.bins(viewer, &f, q.cell.unwrap_or(2.0))?;
+            bins.into_iter()
+                .map(|b| json!({"type": "Feature", "geometry": {"type": "Point", "coordinates": [b.lon, b.lat]}, "properties": {"count": b.count, "value": b.max_value}}))
+                .collect()
+        } else {
+            let list = self.records(viewer, &RecordFilter { limit: Some(limit), ..f })?;
+            list.items.iter().filter_map(feature).collect::<Vec<_>>()
+        };
+        let state = self.status(&d)?.state;
+        let outside = q.bbox.is_some_and(|b| !overlaps(&b, &d.coverage.bbox));
+        let note = match state {
+            _ if !features.is_empty() => LayerNote::Data,
+            SourceState::Disabled => LayerNote::SourceDisabled,
+            SourceState::Pending => LayerNote::AwaitingFirstRefresh,
+            SourceState::Unavailable => LayerNote::SourceUnavailable,
+            _ if outside => LayerNote::NoCoverage,
+            _ if q.at.is_some() && time_basis == TimeBasis::EventChronology => LayerNote::NoHistory,
+            // Switched off before anything was ever stored.
+            SourceState::Offline if self.status(&d)?.last_success.is_none() => LayerNote::SourceUnavailable,
+            _ => LayerNote::NoEvents,
+        };
+        Ok(LayerData { r#type: "FeatureCollection", features, layer_id: layer_id.to_owned(), state, note, time_basis, binned, total })
+    }
+
+    pub fn list_series(&self, viewer: &Viewer) -> Result<Vec<Series>> {
+        Ok(self.0.db.list_series()?.into_iter().filter(|s| self.may_see(viewer, &s.source_id)).collect())
+    }
+
+    pub fn series(&self, viewer: &Viewer, id: &str, q: &PointQuery) -> Result<SeriesView> {
+        let series = self.0.db.series(id)?;
+        let d = self.check(viewer, &series.source_id)?;
+        let inside = matches!(viewer.audience, Audience::Operator | Audience::Member);
+        if !inside && d.policy.approved_fields.as_ref().is_some_and(|f| !f.iter().any(|x| x == "value")) {
+            return Err(AtlasError::Forbidden(format!("the values of {} are not shared", d.name)));
+        }
+        let time_basis = self.time_basis(q.as_of)?;
+        // Values from before the first recording can only be shown as they are known today.
+        let q = match time_basis {
+            TimeBasis::EventChronology => PointQuery { as_of: None, to: q.to.into_iter().chain(q.as_of).min(), ..q.clone() },
+            _ => q.clone(),
+        };
+        let points = self.0.db.points(id, &q)?;
+        Ok(SeriesView { attribution: self.attribution([series.source_id.clone()]), series, points, time_basis })
+    }
+
+    pub fn grids(&self, viewer: &Viewer) -> Result<Vec<Grid>> {
+        Ok(self.0.db.list_grids()?.into_iter().filter(|g| self.may_see(viewer, &g.source_id)).collect())
+    }
+
+    pub fn grid(&self, viewer: &Viewer, metric: &str, at: Option<Timestamp>) -> Result<GridView> {
+        let grid = self.0.db.grid(metric, at.unwrap_or_else(|| self.now()))?;
+        self.check(viewer, &grid.source_id)?;
+        let round = |v: &f32| v.is_finite().then(|| (v * 100.0).round() / 100.0);
+        Ok(GridView { values: grid.values.iter().map(round).collect(), attribution: self.attribution([grid.source_id.clone()]), grid })
+    }
+
+    /// Model values at one place, interpolated between the four surrounding grid points.
+    pub fn weather_at(&self, viewer: &Viewer, [lon, lat]: [f64; 2], at: Option<Timestamp>) -> Result<Vec<WeatherValue>> {
+        Geometry::point(lon, lat).map_err(|e| AtlasError::Invalid(e.to_string()))?;
+        let at = at.unwrap_or_else(|| self.now());
+        let metrics: std::collections::BTreeSet<_> = self.grids(viewer)?.into_iter().map(|g| g.metric).collect();
+        let mut out = Vec::new();
+        for m in metrics {
+            let g = self.0.db.grid(&m, at)?;
+            // The nearest field may still be far away; a value for another day would be misleading.
+            if (g.valid_at - at).abs() > Duration::hours(7) {
+                continue;
+            }
+            if let Some(v) = g.sample(lon, lat) {
+                out.push(WeatherValue {
+                    metric: g.metric,
+                    label: g.label,
+                    value: (v * 10.0).round() / 10.0,
+                    unit: g.unit,
+                    valid_at: g.valid_at,
+                    issued: g.issued,
+                    source_id: g.source_id,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// How much is stored, per source and kind of data.
+    pub fn storage_summary(&self) -> Result<Map<String, Value>> {
+        let mut per_source = BTreeMap::new();
+        for e in self.entries() {
+            let id = e.connector.descriptor().id.clone();
+            per_source.insert(id.clone(), self.0.db.count_records(&RecordQuery { source_ids: Some(vec![id]), ..Default::default() })?);
+        }
+        let mut m = Map::new();
+        m.insert("records".into(), json!(per_source));
+        m.insert("bytes".into(), self.0.db.size_bytes().into());
+        m.insert("knowledge_since".into(), json!(self.0.db.knowledge_since()?));
+        Ok(m)
+    }
+}
+
+fn overlaps(a: &BBox, b: &BBox) -> bool {
+    a.split().iter().any(|a| b.split().iter().any(|b| a.west <= b.east && b.west <= a.east && a.south <= b.north && b.south <= a.north))
+}
+
+/// The few properties the map needs to draw and label a record; the rest is loaded on selection.
+fn feature(v: &RecordView) -> Option<Value> {
+    let r = &v.record;
+    let geometry = r.geometry.as_ref()?;
+    let mut p = json!({"id": r.id, "title": r.title, "value": r.value, "unit": r.unit, "t": r.event_time.timestamp_millis(), "revision": v.revision});
+    for key in ["trend", "state"] {
+        if let Some(a) = r.attributes.get(key) {
+            p[key] = a.clone();
+        }
+    }
+    Some(json!({"type": "Feature", "geometry": geometry, "properties": p}))
+}

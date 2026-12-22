@@ -1,0 +1,222 @@
+//! Who is calling, from where, and how often.
+
+use crate::{Mode, Problem, Server, problem, secure};
+use atlas_core::domain::{ApiAccess, ApiKey};
+use atlas_core::{AtlasError, Caller, Permission, Result};
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+pub const COOKIE: &str = "atlas_session";
+const MINUTE: Duration = Duration::from_secs(60);
+const SIGN_INS_PER_MINUTE: u32 = 6;
+
+/// Counts per minute. Lives in memory: a restart forgives.
+#[derive(Default)]
+pub(crate) struct Limits(Mutex<HashMap<String, (Instant, u32)>>);
+
+impl Limits {
+    /// Returns the seconds to wait if `limit` is reached.
+    pub fn take(&self, who: &str, limit: u32) -> Result<(), u64> {
+        let mut m = self.0.lock().expect("limit lock");
+        let now = Instant::now();
+        if m.len() > 10_000 {
+            m.retain(|_, (start, _)| now - *start < MINUTE);
+        }
+        let e = m.entry(who.to_owned()).or_insert((now, 0));
+        if now - e.0 >= MINUTE {
+            *e = (now, 0);
+        }
+        if e.1 >= limit {
+            return Err((MINUTE - (now - e.0)).as_secs() + 1);
+        }
+        e.1 += 1;
+        Ok(())
+    }
+}
+
+pub(crate) fn allow_sign_in(server: &Server, name: &str) -> Result<()> {
+    let wait = |s| AtlasError::Unavailable(format!("too many attempts; try again in {s} seconds"));
+    server.0.limits.take(&format!("name:{}", name.trim().to_lowercase()), SIGN_INS_PER_MINUTE).map_err(wait)?;
+    // Hashing passwords is expensive on purpose, which must not become a way to stall the server.
+    server.0.limits.take("sign-in", SIGN_INS_PER_MINUTE * 10).map_err(wait)
+}
+
+/// A caller without any right.
+pub(crate) fn nobody() -> Caller {
+    let now = Default::default();
+    Caller::Key(ApiKey {
+        id: String::new(),
+        name: "anonymous".into(),
+        prefix: String::new(),
+        scopes: vec![],
+        source_ids: vec![],
+        requests_per_minute: 0,
+        created_at: now,
+        expires_at: None,
+        revoked_at: None,
+        last_used_at: None,
+        rotated_from: None,
+    })
+}
+
+pub(crate) fn cookie(h: &HeaderMap) -> Option<&str> {
+    let all = h.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';'));
+    all.filter_map(|c| c.trim().split_once('=')).find(|(k, _)| *k == COOKIE).map(|(_, v)| v)
+}
+
+fn text(h: &HeaderMap, name: header::HeaderName) -> Option<&str> {
+    h.get(name)?.to_str().ok()
+}
+
+/// Comparing digests takes the same time wherever the first difference is.
+fn same(a: &str, b: &str) -> bool {
+    Sha256::digest(a) == Sha256::digest(b)
+}
+
+fn host_name(authority: &str) -> &str {
+    let without_port = authority.rsplit_once(':').filter(|(_, p)| p.bytes().all(|b| b.is_ascii_digit())).map_or(authority, |(h, _)| h);
+    without_port.trim_matches(['[', ']'])
+}
+
+pub(crate) fn is_loopback(authority: &str) -> bool {
+    matches!(host_name(authority), "127.0.0.1" | "localhost" | "::1")
+}
+
+/// The address the browser believes it talks to must be ours. A page elsewhere that points its own
+/// name at this computer (DNS rebinding) is refused here, as is one that merely sends requests.
+fn check_origin(server: &Server, r: &Request) -> Result<(), &'static str> {
+    let h = r.headers();
+    let host = r.uri().authority().map(|a| a.as_str()).or_else(|| text(h, header::HOST)).unwrap_or_default();
+    let (known, public) = match &server.0.mode {
+        Mode::Local { .. } => (is_loopback(host), format!("http://{host}")),
+        // A container's health check asks by address, so only the origin is held against the URL.
+        Mode::SelfHosted { public_url } => (true, public_url.trim_end_matches('/').to_owned()),
+    };
+    if !known {
+        return Err("this installation answers only at its own local address");
+    }
+    if r.method() == Method::GET || r.method() == Method::HEAD {
+        return Ok(());
+    }
+    match text(h, header::ORIGIN) {
+        Some(o) if o != public => Err("requests from other websites are refused"),
+        None if text(h, header::HeaderName::from_static("sec-fetch-site")).is_some_and(|s| s != "same-origin" && s != "none") => {
+            Err("requests from other websites are refused")
+        }
+        _ => Ok(()),
+    }
+}
+
+async fn identify(server: &Server, h: &HeaderMap) -> Result<Option<Caller>> {
+    let bearer = text(h, header::AUTHORIZATION).and_then(|v| v.strip_prefix("Bearer ")).map(|s| s.trim().to_owned());
+    if let Some(secret) = bearer.clone().filter(|b| b.starts_with("atlas_")) {
+        return server.0.atlas.blocking(move |a| a.authenticate_key(&secret)).await.map(|k| Some(Caller::Key(k)));
+    }
+    let presented = bearer.or_else(|| cookie(h).map(str::to_owned));
+    Ok(match &server.0.mode {
+        Mode::Local { token: None } => Some(Caller::Operator),
+        Mode::Local { token: Some(t) } => presented.filter(|p| same(p, t)).map(|_| Caller::Operator),
+        Mode::SelfHosted { .. } => match presented {
+            Some(s) => server.0.atlas.blocking(move |a| a.session_user(&s)).await?.map(Caller::User),
+            None => None,
+        },
+    })
+}
+
+/// `/open?token=…` turns the token into a cookie that scripts cannot read, then leaves the address.
+fn open_with_token(server: &Server, r: &Request) -> Option<Response> {
+    let Mode::Local { token: Some(t) } = &server.0.mode else { return None };
+    if r.uri().path() != "/open" {
+        return None;
+    }
+    let given = r.uri().query().and_then(|q| q.strip_prefix("token=")).unwrap_or_default();
+    if !same(given, t) {
+        return Some(problem(StatusCode::FORBIDDEN, "Not permitted", "This address is no longer valid. Start the application again."));
+    }
+    Some((StatusCode::SEE_OTHER, [(header::SET_COOKIE, session_cookie(t, None, false)), (header::LOCATION, "/".into())]).into_response())
+}
+
+pub(crate) fn session_cookie(value: &str, days: Option<u32>, secure: bool) -> String {
+    let age = days.map(|d| format!("; Max-Age={}", d * 86_400)).unwrap_or_default();
+    format!("{COOKIE}={value}; Path=/; HttpOnly; SameSite=Strict{age}{}", if secure { "; Secure" } else { "" })
+}
+
+pub(crate) async fn guard(State(server): State<Server>, mut r: Request, next: Next) -> Response {
+    let request_id = uuid::Uuid::now_v7().simple().to_string();
+    let mut response = answer(&server, &mut r, next, &request_id).await;
+    if let Ok(v) = HeaderValue::from_str(&request_id) {
+        response.headers_mut().insert("x-request-id", v);
+    }
+    secure(response)
+}
+
+async fn answer(server: &Server, r: &mut Request, next: Next, request_id: &str) -> Response {
+    if let Err(why) = check_origin(server, r) {
+        return problem(StatusCode::FORBIDDEN, "Not permitted", why);
+    }
+    if let Some(done) = open_with_token(server, r) {
+        return done;
+    }
+    // The page itself holds no data and is public; what it asks for is not.
+    let mcp = r.uri().path() == "/mcp";
+    if !mcp && !r.uri().path().starts_with("/api/") {
+        return next.run(std::mem::take(r)).await;
+    }
+    let caller = match identify(server, r.headers()).await {
+        Ok(c) => c,
+        Err(AtlasError::Forbidden(m)) => return problem(StatusCode::UNAUTHORIZED, "Key not accepted", &m),
+        Err(e) => return Problem(e).into_response(),
+    };
+    if mcp {
+        match caller.as_ref().map(|c| c.require(Permission::CallTools)) {
+            Some(Ok(())) => {}
+            Some(Err(e)) => return Problem(e).into_response(),
+            None => {
+                let mut p = problem(StatusCode::UNAUTHORIZED, "Sign in first", "This needs an API key with the scope tools:call.");
+                p.headers_mut().insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+                return p;
+            }
+        }
+    }
+    let key = match &caller {
+        Some(Caller::Key(k)) => Some(k.clone()),
+        _ => None,
+    };
+    if let Some(c) = caller {
+        r.extensions_mut().insert(c);
+    }
+    let Some(key) = key else { return next.run(std::mem::take(r)).await };
+
+    let (method, path) = (r.method().to_string(), r.uri().path().to_owned());
+    let response = match server.0.limits.take(&key.id, key.requests_per_minute) {
+        Ok(()) => next.run(std::mem::take(r)).await,
+        Err(wait) => {
+            let mut p = problem(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Too many requests",
+                &format!("This key allows {} requests per minute.", key.requests_per_minute),
+            );
+            p.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(wait));
+            p
+        }
+    };
+    let entry = ApiAccess {
+        at: server.0.atlas.now(),
+        key_id: key.id,
+        method,
+        path,
+        status: response.status().as_u16(),
+        request_id: request_id.to_owned(),
+    };
+    let logged = server.0.atlas.blocking(move |a| Ok(a.db().log_api_access(&entry)?)).await;
+    if let Err(e) = logged {
+        tracing::error!("access log: {e}");
+    }
+    response
+}

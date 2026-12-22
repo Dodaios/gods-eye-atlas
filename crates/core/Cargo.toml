@@ -1,0 +1,43 @@
+[package]
+name = "atlas-core"
+description = "The application behind every interface: sources, permissions, research, missions and tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+argon2 = "0.6"
+atlas-ai.workspace = true
+atlas-connector.workspace = true
+atlas-connector-avinor.workspace = true
+atlas-connector-dwd-uvi.workspace = true
+atlas-connector-generic.workspace = true
+atlas-connector-noaa-gfs.workspace = true
+atlas-connector-pegelonline.workspace = true
+atlas-connector-sentinel2.workspace = true
+atlas-connector-usgs.workspace = true
+atlas-domain.workspace = true
+atlas-forecast.workspace = true
+atlas-storage.workspace = true
+async-trait.workspace = true
+dirs = "6"
+futures-util.workspace = true
+jsonschema.workspace = true
+getrandom = "0.4"
+reqwest.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true
