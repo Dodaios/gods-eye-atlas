@@ -26,7 +26,8 @@ runs.
 | Memory | 90 MB | 108 MB | 183 MB | 369 MB |
 
 These runs had the machine to themselves. The final program was measured again while other builds kept all
-cores busy: it was up to twice as slow, with 18 ms for the text search at 100,000 records.
+cores busy: it was up to twice as slow, with 18 ms for the text search at 100,000 records, and used up to 320 MB
+of memory there.
 
 The goal for text search was 200 ms at 100,000 records. The world is faster with a million records because
 the invented ones reach further back than the window of the layer.
