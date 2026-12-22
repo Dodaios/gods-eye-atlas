@@ -1,0 +1,661 @@
+{
+ "checked_on": "2026-12-22",
+ "states": [
+  "PASS",
+  "FAIL",
+  "BLOCKED",
+  "NOT_TESTED",
+  "SIMULATED",
+  "NOT_APPLICABLE"
+ ],
+ "items": [
+  {
+   "id": "DONE-01",
+   "requirement": "The desktop app can be installed on a supported system",
+   "actual": "The .deb is installed in a fresh Ubuntu 24.04 container and passes 11 checks in its real window",
+   "method": "Install, start, use, restart, end",
+   "status": "PASS",
+   "evidence": "apps/desktop/smoke.mjs",
+   "remaining_risk": "AppImage and rpm were not started; no Windows or macOS build exists"
+  },
+  {
+   "id": "DONE-02",
+   "requirement": "It starts without an account",
+   "actual": "The map is the first screen",
+   "method": "Browser and desktop test",
+   "status": "PASS",
+   "evidence": "tests/e2e/map.spec.ts",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-03",
+   "requirement": "A complete world map is visible",
+   "actual": "Whole Earth, flat or as a globe, to zoom 6",
+   "method": "Browser test, looked at by eye",
+   "status": "PASS",
+   "evidence": "docs/images/world.webp",
+   "remaining_risk": "No streets"
+  },
+  {
+   "id": "DONE-04",
+   "requirement": "The map works offline",
+   "actual": "No connection is attempted",
+   "method": "strace on the running server and browser",
+   "status": "PASS",
+   "evidence": "tests/offline.sh",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-05",
+   "requirement": "Five pilot products run on real sources",
+   "actual": "USGS 2,662 earthquakes, PEGELONLINE 739 gauges and 4 forecasts, Avinor 671 flights, DWD 38 places",
+   "method": "Live requests to the providers, 22 Dec 2026",
+   "status": "PASS",
+   "evidence": "connectors/*/tests/fixtures, docs/DATA_SOURCES.md",
+   "remaining_risk": "The formats of the providers can change; damaged answers are reported and change nothing"
+  },
+  {
+   "id": "DONE-06",
+   "requirement": "Data quality is checked",
+   "actual": "Values are compared with raw answers in tests; nothing was rejected live",
+   "method": "Excerpts of real answers as tests",
+   "status": "PASS",
+   "evidence": "connectors/*/tests",
+   "remaining_risk": "No independent source was compared"
+  },
+  {
+   "id": "DONE-07",
+   "requirement": "The age of data is shown correctly",
+   "actual": "Eight states, each explained",
+   "method": "Tests with a stopped clock; provider down and back in the browser",
+   "status": "PASS",
+   "evidence": "tests/e2e/map.spec.ts, crates/core/tests/platform.rs",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-08",
+   "requirement": "Flight status is checked against the provider",
+   "actual": "Number, time, gate and status are those of the raw XML answer",
+   "method": "Real excerpt as a test",
+   "status": "PASS",
+   "evidence": "connectors/avinor/tests",
+   "remaining_risk": "The public website of the airport was not compared by eye"
+  },
+  {
+   "id": "DONE-09",
+   "requirement": "The research board works",
+   "actual": "Cards, connections, comparison, undo, groups, export",
+   "method": "Browser tests in three browsers",
+   "status": "PASS",
+   "evidence": "tests/e2e/board.spec.ts",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-10",
+   "requirement": "Map, feed, graph and time line show the same thing",
+   "actual": "A selection is shared by all views",
+   "method": "Browser test",
+   "status": "PASS",
+   "evidence": "tests/e2e/board.spec.ts, tests/e2e/map.spec.ts",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-11",
+   "requirement": "Connections can be traced",
+   "actual": "Every card names its sources, versions and reason",
+   "method": "Browser and rights tests",
+   "status": "PASS",
+   "evidence": "tests/e2e/board.spec.ts, crates/core/tests/review.rs",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-12",
+   "requirement": "Corrections are kept as versions",
+   "actual": "Old versions stay readable; `as_of` shows what was known",
+   "method": "Tests",
+   "status": "PASS",
+   "evidence": "crates/storage/tests/storage.rs, crates/core/tests/platform.rs",
+   "remaining_risk": "With as_of, filters by text and area look at the present text and position"
+  },
+  {
+   "id": "DONE-13",
+   "requirement": "The REST interface works",
+   "actual": "67 paths, described in OpenAPI 3.1",
+   "method": "HTTP tests",
+   "status": "PASS",
+   "evidence": "crates/api/tests/http.rs",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-14",
+   "requirement": "Keys can be created, rotated and revoked",
+   "actual": "Effective with the next request; missions move to the new key",
+   "method": "HTTP and browser tests",
+   "status": "PASS",
+   "evidence": "crates/api/tests/rights.rs, tests/e2e/work.spec.ts",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-15",
+   "requirement": "MCP is tested with an independent client",
+   "actual": "24 tools over standard input and HTTP, two protocol versions, real data",
+   "method": "Both official TypeScript SDKs",
+   "status": "PASS",
+   "evidence": "tests/mcp.mjs",
+   "remaining_risk": "Not tried in Claude Desktop or Codex themselves"
+  },
+  {
+   "id": "DONE-16",
+   "requirement": "Own tools can be connected",
+   "actual": "Sources by manifest become layers, records and tool results",
+   "method": "Tests and NASA EONET live",
+   "status": "PASS",
+   "evidence": "data/examples, connectors/generic/tests/generic.rs",
+   "remaining_risk": "Tools of other MCP servers cannot be called by the Atlas"
+  },
+  {
+   "id": "DONE-17",
+   "requirement": "Two organisational integrations are verified",
+   "actual": "Municipality with road closures, weather service with other units",
+   "method": "Tests with invented data",
+   "status": "SIMULATED",
+   "evidence": "connectors/generic/tests/generic.rs, data/examples",
+   "remaining_risk": "No real organisation took part"
+  },
+  {
+   "id": "DONE-18",
+   "requirement": "Ollama is tested with a real model",
+   "actual": "qwen3:4b-instruct answers with checked sources",
+   "method": "Real model, real data, 22 Dec 2026",
+   "status": "PASS",
+   "evidence": "crates/ai/tests/local_ollama.rs",
+   "remaining_risk": "Three to four minutes without a graphics card; small models make mistakes"
+  },
+  {
+   "id": "DONE-19",
+   "requirement": "The agent uses real tools",
+   "actual": "Two tool calls, both cited, every number found in the sources",
+   "method": "As above",
+   "status": "PASS",
+   "evidence": "crates/ai/tests/local_ollama.rs",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-20",
+   "requirement": "External research works",
+   "actual": "Works with an imitated Wikipedia; the real one answered 429 because the address of the test machine is shared",
+   "method": "Test with an imitated service; live attempts",
+   "status": "BLOCKED",
+   "evidence": "crates/core/tests/background.rs",
+   "remaining_risk": "Has to be tried from an ordinary connection"
+  },
+  {
+   "id": "DONE-21",
+   "requirement": "Several roles share a mission",
+   "actual": "Twelve roles, each with its own step",
+   "method": "Tests and real missions",
+   "status": "PASS",
+   "evidence": "crates/core/tests/missions.rs",
+   "remaining_risk": "Roles work one after another; two missions run side by side"
+  },
+  {
+   "id": "DONE-22",
+   "requirement": "Missions survive a restart",
+   "actual": "Continued after a crash in a test, and after six real restarts with new versions, two of which changed the database",
+   "method": "Test, real missions on 22 Dec 2026",
+   "status": "PASS",
+   "evidence": "crates/core/tests/missions.rs, tests/e2e/work.spec.ts",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-23",
+   "requirement": "Pause and stop are reliable",
+   "actual": "A cancelled mission never runs again; the database refuses it",
+   "method": "Tests",
+   "status": "PASS",
+   "evidence": "crates/core/tests/missions.rs",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-24",
+   "requirement": "Offline prevents contact",
+   "actual": "Not one attempt outside the computer, also while a model on it answers",
+   "method": "strace",
+   "status": "PASS",
+   "evidence": "tests/offline.sh",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-25",
+   "requirement": "Forecasts show source, time and uncertainty",
+   "actual": "Issue time, target time, P10 to P90, measured error",
+   "method": "Browser test, real Kaub",
+   "status": "PASS",
+   "evidence": "docs/images/forecast.webp, tests/e2e/work.spec.ts",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-26",
+   "requirement": "The public website has no private functions",
+   "actual": "Neither code nor words of them are in the bundle",
+   "method": "Automatic check, browser test",
+   "status": "PASS",
+   "evidence": "scripts/check-public-bundle.mjs, tests/e2e/public.spec.ts",
+   "remaining_risk": "It was never put on the internet"
+  },
+  {
+   "id": "DONE-27",
+   "requirement": "Self-hosting is tested",
+   "actual": "Image runs without root and read-only, refuses strangers, keeps its data over a restart; 18 checks",
+   "method": "Container started and used",
+   "status": "PASS",
+   "evidence": "deploy/check-image.sh",
+   "remaining_risk": "HTTPS was tried with Caddy on localhost only; the ARM image was never built"
+  },
+  {
+   "id": "DONE-28",
+   "requirement": "Backup and restore are verified",
+   "actual": "Also over a damaged database; old access stays ended",
+   "method": "Tests, container",
+   "status": "PASS",
+   "evidence": "crates/storage/tests/storage.rs, deploy/check-image.sh",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-29",
+   "requirement": "The CI configuration is valid",
+   "actual": "Four workflows",
+   "method": "actionlint, shellcheck",
+   "status": "PASS",
+   "evidence": ".github/workflows",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-30",
+   "requirement": "CI was run",
+   "actual": "CI",
+   "method": "GitHub Actions",
+   "status": "NOT_TESTED",
+   "evidence": ".github/workflows/ci.yml",
+   "remaining_risk": "It starts with a pull request or a push to main"
+  },
+  {
+   "id": "DONE-31",
+   "requirement": "Tested in real browsers",
+   "actual": "35 tests in Chromium, the 7 most important also in Firefox and WebKit",
+   "method": "Playwright",
+   "status": "PASS",
+   "evidence": "tests/e2e",
+   "remaining_risk": "Not Safari itself"
+  },
+  {
+   "id": "DONE-32",
+   "requirement": "Tested as a desktop app on supported systems",
+   "actual": "Linux only",
+   "method": "As DONE-01",
+   "status": "NOT_TESTED",
+   "evidence": "apps/desktop/smoke.mjs",
+   "remaining_risk": "Windows and macOS packages are prepared and were never built"
+  },
+  {
+   "id": "DONE-33",
+   "requirement": "Performance is measured",
+   "actual": "See PERFORMANCE.md",
+   "method": "Benchmark",
+   "status": "PASS",
+   "evidence": "docs/PERFORMANCE.md",
+   "remaining_risk": "No graphics card"
+  },
+  {
+   "id": "DONE-34",
+   "requirement": "Failures are tested",
+   "actual": "Provider down, damaged answers, restart, full disk (by accident, the real installation survived)",
+   "method": "Tests",
+   "status": "PASS",
+   "evidence": "tests/e2e/map.spec.ts, crates/core/tests",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-35",
+   "requirement": "No serious defect is known",
+   "actual": "The reviewer knows no defect of high or medium severity any more; the low ones are listed in STATUS.md",
+   "method": "Independent review in five rounds",
+   "status": "PASS",
+   "evidence": "SECURITY.md",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-36",
+   "requirement": "Licences of dependencies are documented",
+   "actual": "651 packages named with their texts",
+   "method": "Generated and compared in CI",
+   "status": "PASS",
+   "evidence": "apps/web/public/third-party-licences.txt, deny.toml",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-37",
+   "requirement": "Nothing has to be paid",
+   "actual": "No paid service is needed or used",
+   "method": "By construction and by test",
+   "status": "PASS",
+   "evidence": "docs/PERFORMANCE.md, crates/core/tests/review.rs",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-38",
+   "requirement": "Installation instructions are verified",
+   "actual": "Commands of README, guides and compose were run",
+   "method": "By hand",
+   "status": "PASS",
+   "evidence": "README.md",
+   "remaining_risk": "git clone was tried from the working copy, not from a fresh computer"
+  },
+  {
+   "id": "DONE-39",
+   "requirement": "Ready for contributors",
+   "actual": "Guides, templates, rules for agents",
+   "method": "Read through",
+   "status": "PASS",
+   "evidence": "CONTRIBUTING.md, AGENTS.md",
+   "remaining_risk": ""
+  },
+  {
+   "id": "DONE-40",
+   "requirement": "An independent review took place",
+   "actual": "Another AI agent with its own tests, five rounds: 22, 16, 9 and 1 findings, then PASS",
+   "method": "Review",
+   "status": "PASS",
+   "evidence": "SECURITY.md",
+   "remaining_risk": "Not a person, not a security company"
+  },
+  {
+   "id": "DONE-41",
+   "requirement": "Limits are documented",
+   "actual": "STATUS.md",
+   "method": "Read through",
+   "status": "PASS",
+   "evidence": "docs/STATUS.md",
+   "remaining_risk": ""
+  },
+  {
+   "id": "USE-01",
+   "requirement": "Global overview",
+   "actual": "553 real earthquakes of 7 days, weather, 74 NASA events, water levels, airport",
+   "method": "Browser with real data",
+   "status": "PASS",
+   "evidence": "docs/images/world.webp",
+   "remaining_risk": ""
+  },
+  {
+   "id": "USE-02",
+   "requirement": "Status of a flight by number and date",
+   "actual": "Published status, provider and limits",
+   "method": "Tool and list",
+   "status": "PASS",
+   "evidence": "crates/core/src/tools.rs, connectors/avinor/tests",
+   "remaining_risk": "Oslo only"
+  },
+  {
+   "id": "USE-03",
+   "requirement": "Flood analysis on the Rhine",
+   "actual": "Measurements, two official forecasts, own calculation, model weather",
+   "method": "Real Kaub",
+   "status": "PASS",
+   "evidence": "docs/images/forecast.webp",
+   "remaining_risk": "No official flood warnings are connected"
+  },
+  {
+   "id": "USE-04",
+   "requirement": "A mission watches for 72 hours",
+   "actual": "Simulated in full; the real one runs since 22 Dec 2026, 10:56 UTC",
+   "method": "Test with a fast clock; real mission",
+   "status": "SIMULATED",
+   "evidence": "crates/core/tests/missions.rs",
+   "remaining_risk": "The real 72 hours were not over when this was written"
+  },
+  {
+   "id": "USE-05",
+   "requirement": "Compare two natural events on a board",
+   "actual": "M 7.1 near Hokkaido and M 6.4 near Fiji: 79.7 km against 571 km deep",
+   "method": "Real data in the browser",
+   "status": "PASS",
+   "evidence": "docs/images/board.webp",
+   "remaining_risk": ""
+  },
+  {
+   "id": "USE-06",
+   "requirement": "Work offline",
+   "actual": "Map, search, boards, history; qwen3 answered correctly with the network switched off, and the only connection went to Ollama on the same computer",
+   "method": "strace, real model",
+   "status": "PASS",
+   "evidence": "tests/offline.sh",
+   "remaining_risk": ""
+  },
+  {
+   "id": "USE-07",
+   "requirement": "Own key for a program",
+   "actual": "Only its sources, effective revocation",
+   "method": "HTTP and browser tests",
+   "status": "PASS",
+   "evidence": "crates/api/tests/rights.rs",
+   "remaining_risk": ""
+  },
+  {
+   "id": "USE-08",
+   "requirement": "An assistant uses MCP",
+   "actual": "See DONE-15",
+   "method": "",
+   "status": "PASS",
+   "evidence": "tests/mcp.mjs",
+   "remaining_risk": ""
+  },
+  {
+   "id": "USE-09",
+   "requirement": "A municipality controls its fields",
+   "actual": "Totals per district leave, single closures do not",
+   "method": "Test",
+   "status": "SIMULATED",
+   "evidence": "data/examples/road-closures.manifest.json, connectors/generic/tests/generic.rs",
+   "remaining_risk": "Invented data, as asked"
+  },
+  {
+   "id": "USE-10",
+   "requirement": "Compare two satellite pictures",
+   "actual": "Lake Mead: 0.1 km² gained, 0.2 km² lost in the 21 % that both show clearly",
+   "method": "Real Sentinel-2 scenes",
+   "status": "PASS",
+   "evidence": "connectors/sentinel2/tests/live.rs",
+   "remaining_risk": "Automatic classification of the provider"
+  },
+  {
+   "id": "USE-11",
+   "requirement": "Weather and transport",
+   "actual": "Delays beside model weather, noted as a hypothesis",
+   "method": "Test; real Oslo",
+   "status": "PASS",
+   "evidence": "crates/core/tests/background.rs, tests/e2e/map.spec.ts",
+   "remaining_risk": "What is usual is known after a day of recording"
+  },
+  {
+   "id": "USE-12",
+   "requirement": "Forecast against measurement",
+   "actual": "Error per lead time for official and own forecasts",
+   "method": "Real Kaub, tests",
+   "status": "PASS",
+   "evidence": "crates/forecast/src/tests.rs, docs/images/forecast.webp",
+   "remaining_risk": "Few real comparisons so far"
+  },
+  {
+   "id": "USE-13",
+   "requirement": "Return to an earlier state",
+   "actual": "Only what was known then; otherwise it says so",
+   "method": "Tests, browser",
+   "status": "PASS",
+   "evidence": "crates/core/tests/platform.rs, crates/core/tests/review.rs",
+   "remaining_risk": ""
+  },
+  {
+   "id": "USE-14",
+   "requirement": "Own regional weather tool",
+   "actual": "By manifest, with conversion of units",
+   "method": "Test",
+   "status": "SIMULATED",
+   "evidence": "connectors/generic/tests/generic.rs",
+   "remaining_risk": "Invented service"
+  },
+  {
+   "id": "USE-15",
+   "requirement": "A source fails",
+   "actual": "Stored data stays, with its age and the reason",
+   "method": "Browser test; happened for real with three providers",
+   "status": "PASS",
+   "evidence": "tests/e2e/map.spec.ts",
+   "remaining_risk": ""
+  },
+  {
+   "id": "USE-16",
+   "requirement": "Two sources disagree",
+   "actual": "Both are shown, compared and named; none is called right",
+   "method": "Test with two invented sources",
+   "status": "SIMULATED",
+   "evidence": "crates/core/tests/background.rs",
+   "remaining_risk": "A second real source for the same events is not connected"
+  },
+  {
+   "id": "USE-17",
+   "requirement": "Look up facts outside",
+   "actual": "A mission asks when it starts and when something is unexpected, and puts what it finds on the board",
+   "method": "As DONE-20",
+   "status": "BLOCKED",
+   "evidence": "crates/core/tests/background.rs",
+   "remaining_risk": "See DONE-20"
+  },
+  {
+   "id": "USE-18",
+   "requirement": "Withdraw a dataset",
+   "actual": "Gone from tools, exports, boards and the public files",
+   "method": "Tests",
+   "status": "PASS",
+   "evidence": "crates/core/tests/review.rs, crates/api/tests/rights.rs",
+   "remaining_risk": ""
+  },
+  {
+   "id": "USE-19",
+   "requirement": "A provider corrects a value",
+   "actual": "New version; cards say that they are outdated",
+   "method": "Tests",
+   "status": "PASS",
+   "evidence": "crates/core/tests/platform.rs",
+   "remaining_risk": ""
+  },
+  {
+   "id": "USE-20",
+   "requirement": "Restart during a mission",
+   "actual": "Finished steps are not repeated",
+   "method": "Tests, real restarts",
+   "status": "PASS",
+   "evidence": "crates/core/tests/missions.rs",
+   "remaining_risk": ""
+  },
+  {
+   "id": "USE-21",
+   "requirement": "Notice something unexpected",
+   "actual": "Open question with what was known and what nobody checked",
+   "method": "Test",
+   "status": "SIMULATED",
+   "evidence": "crates/core/tests/background.rs",
+   "remaining_risk": "Has not happened with real data yet"
+  },
+  {
+   "id": "USE-22",
+   "requirement": "Connect a data catalogue",
+   "actual": "Search, pick a file, drop a column, approve",
+   "method": "Test and browser test with an imitated catalogue",
+   "status": "SIMULATED",
+   "evidence": "tests/e2e/work.spec.ts",
+   "remaining_risk": "CKAN only; no real portal was reachable from the test machine"
+  },
+  {
+   "id": "USE-23",
+   "requirement": "Many events at once",
+   "actual": "Groups on the map, totals above 5,000",
+   "method": "100,000 events in the browser",
+   "status": "PASS",
+   "evidence": "docs/PERFORMANCE.md",
+   "remaining_risk": ""
+  },
+  {
+   "id": "USE-24",
+   "requirement": "Little memory or a busy processor",
+   "actual": "Missions wait or run one by one; the interface goes on",
+   "method": "Test, browser test",
+   "status": "PASS",
+   "evidence": "crates/core/tests/background.rs, tests/e2e/work.spec.ts",
+   "remaining_risk": "The limits were set, the computer was not really short of memory"
+  },
+  {
+   "id": "PERF-01",
+   "requirement": "Cold start under 3 s",
+   "actual": "1.3 s in the browser with 100,000 events; server 0.15 s",
+   "method": "Measured",
+   "status": "PASS",
+   "evidence": "docs/PERFORMANCE.md",
+   "remaining_risk": ""
+  },
+  {
+   "id": "PERF-02",
+   "requirement": "Text search p95 under 200 ms with 100,000 records",
+   "actual": "9.7 ms",
+   "method": "Benchmark",
+   "status": "PASS",
+   "evidence": "docs/PERFORMANCE.md",
+   "remaining_risk": ""
+  },
+  {
+   "id": "PERF-03",
+   "requirement": "About 60 pictures per second",
+   "actual": "20 to 30, drawn by the processor",
+   "method": "Measured without a graphics card",
+   "status": "NOT_TESTED",
+   "evidence": "docs/PERFORMANCE.md",
+   "remaining_risk": "Needs a computer with a graphics card"
+  },
+  {
+   "id": "PERF-04",
+   "requirement": "No growth of memory after changing workspaces",
+   "actual": "About 15 MB from the second to the eighth round through all nine pages, the same number of page elements",
+   "method": "Measured with real data",
+   "status": "PASS",
+   "evidence": "docs/PERFORMANCE.md",
+   "remaining_risk": ""
+  },
+  {
+   "id": "REL-01",
+   "requirement": "Installers for Windows and macOS",
+   "actual": "Prepared in release.yml",
+   "method": "Workflow checked, never run",
+   "status": "NOT_TESTED",
+   "evidence": ".github/workflows/release.yml",
+   "remaining_risk": "No signing certificates"
+  },
+  {
+   "id": "REL-02",
+   "requirement": "A public release exists",
+   "actual": "None",
+   "method": "",
+   "status": "NOT_APPLICABLE",
+   "evidence": "",
+   "remaining_risk": "Needs the decision of the owner, also about the name"
+  },
+  {
+   "id": "REL-03",
+   "requirement": "Domain names are checked",
+   "actual": "Five names could not be looked up from the test machine; another well-known project has nearly the same name",
+   "method": "Web search",
+   "status": "BLOCKED",
+   "evidence": "docs/DECISIONS.md",
+   "remaining_risk": "See DECISIONS.md, Names"
+  }
+ ]
+}

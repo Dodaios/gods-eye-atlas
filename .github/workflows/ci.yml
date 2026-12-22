@@ -143,6 +143,7 @@ jobs:
           rustup toolchain install "$RUST_VERSION" --profile minimal && rustup default "$RUST_VERSION"
           pnpm install --frozen-lockfile
           node scripts/third-party-notices.mjs --check
+          node scripts/status.mjs --check
 
   desktop:
     needs: web

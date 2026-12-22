@@ -52,8 +52,8 @@ lists of unsecured cameras. Flights are shown per airport.
 
 ## Checks
 
-An independent review of the code on 22 December 2026 found 22 problems. Two more rounds looked at the
-repairs and at new code and found 16 and 9 more. `crates/api/tests/rights.rs`, `crates/core/tests/review.rs` and
+An independent review of the code on 22 December 2026 found 22 problems. Further rounds looked at the
+repairs and at new code and found 16, 9 and 1 more; the fifth found none of high or medium severity. `crates/api/tests/rights.rs`, `crates/core/tests/review.rs` and
 `crates/storage/tests/storage.rs` repeat its attacks. The reviewer was another AI agent, not a security
 company. CI checks licences and known flaws of all dependencies. What is open is in
 [docs/STATUS.md](docs/STATUS.md).
