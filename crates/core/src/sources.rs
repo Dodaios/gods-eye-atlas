@@ -308,15 +308,15 @@ impl Atlas {
             Ok(()) => true,
             Err(e) => {
                 batch.rejected.push(format!("{}: {e}", r.source_key));
+                batch.unread_keys.push(r.source_key.clone());
                 false
             }
         });
         let mut ingest = self.0.db.ingest_records(&batch.records, now)?;
-        if batch.complete && batch.rejected.is_empty() {
-            let listed = batch.records.iter().map(|r| r.id.as_str()).collect();
+        if batch.complete {
+            let unread: Vec<_> = batch.unread_keys.iter().map(|k| format!("{}:{k}", d.id)).collect();
+            let listed = batch.records.iter().map(|r| &r.id).chain(&unread).map(String::as_str).collect();
             ingest.changes.extend(self.0.db.withdraw_missing(&d.id, &listed, now)?.changes);
-        } else if batch.complete {
-            batch.rejected.push("nothing was withdrawn, because it could be one of the unreadable entries".into());
         }
         report.series_points = self.0.db.ingest_series(&batch.series, now)?;
         self.0.db.put_grids(&batch.grids)?;

@@ -218,3 +218,22 @@ fn a_number_that_can_be_read_in_two_ways_is_refused() {
     assert_eq!([read("1,234", json!("point")), read("1,234.5", json!("point"))], [Some(1234.0), Some(1234.5)]);
     assert_eq!([read("1,234", json!("comma")), read("1.234,5", json!("comma"))], [Some(1.234), Some(1234.5)]);
 }
+
+/// Five features of the real answer of NASA EONET, see `fixtures/README.md`: a source that was
+/// connected with nothing but a description.
+#[test]
+fn the_real_natural_events_of_nasa_are_read() {
+    let manifest = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/examples/nasa-eonet.manifest.json")).unwrap();
+    let m: Manifest = serde_json::from_slice(&manifest).unwrap();
+    m.validate().unwrap();
+    let b = parse(&m, include_bytes!("fixtures/eonet.json"), "2026-12-22T12:00:00Z".parse().unwrap()).unwrap();
+    // An iceberg is listed once for each position; the map shows the latest one.
+    let iceberg = b.records.iter().find(|r| r.title.starts_with("Iceberg")).unwrap();
+    assert_eq!(b.records.iter().filter(|r| r.id == iceberg.id).count(), 1);
+    assert_eq!(
+        (iceberg.attributes["category"].as_str(), iceberg.attributes["reported_by"].as_str()),
+        (Some("Sea and Lake Ice"), Some("NATICE"))
+    );
+    // Its track has no time and cannot be shown, but it keeps the iceberg listed.
+    assert_eq!((b.rejected.len(), b.unread_keys.len(), b.complete), (1, 1, true));
+}

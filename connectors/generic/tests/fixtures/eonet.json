@@ -1,0 +1,166 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "EONET_27375",
+    "title": "Prescribed Fire Rx Newton 0510, Newton, Texas",
+    "description": null,
+    "link": "https://eonet.gsfc.nasa.gov/api/v3/events/EONET_27375/geojson",
+    "closed": null,
+    "date": "2026-12-19T11:11:00Z",
+    "magnitudeValue": 939.0,
+    "magnitudeUnit": "acres",
+    "categories": [
+     {
+      "id": "wildfires",
+      "title": "Wildfires"
+     }
+    ],
+    "sources": [
+     {
+      "id": "IRWIN",
+      "url": "https://irwin.doi.gov/observer/incidents/2026-TXTXS-2610510"
+     }
+    ]
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -93.79166667,
+     31.12416667
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "EONET_27010",
+    "title": "Karangtang Volcano, Indonesia",
+    "description": null,
+    "link": "https://eonet.gsfc.nasa.gov/api/v3/events/EONET_27010/geojson",
+    "closed": null,
+    "date": "2026-12-08T00:00:00Z",
+    "magnitudeValue": null,
+    "magnitudeUnit": null,
+    "categories": [
+     {
+      "id": "volcanoes",
+      "title": "Volcanoes"
+     }
+    ],
+    "sources": [
+     {
+      "id": "SIVolcano",
+      "url": "https://volcano.si.edu/volcano.cfm?vn=267020"
+     }
+    ]
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     125.407,
+     2.781
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "EONET_25268",
+    "title": "Iceberg B52",
+    "description": null,
+    "link": "https://eonet.gsfc.nasa.gov/api/v3/events/EONET_25268/geojson",
+    "closed": null,
+    "date": "2026-10-09T00:00:00Z",
+    "magnitudeValue": 48.88,
+    "magnitudeUnit": "NM^2",
+    "categories": [
+     {
+      "id": "seaLakeIce",
+      "title": "Sea and Lake Ice"
+     }
+    ],
+    "sources": [
+     {
+      "id": "NATICE",
+      "url": "https://usicecenter.gov/pub/Iceberg_Tabular.csv"
+     }
+    ]
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -130.24,
+     -74.4
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "EONET_25268",
+    "title": "Iceberg B52",
+    "description": null,
+    "link": "https://eonet.gsfc.nasa.gov/api/v3/events/EONET_25268/geojson",
+    "closed": null,
+    "date": "2026-12-11T00:00:00Z",
+    "magnitudeValue": 70.0,
+    "magnitudeUnit": "NM^2",
+    "categories": [
+     {
+      "id": "seaLakeIce",
+      "title": "Sea and Lake Ice"
+     }
+    ],
+    "sources": [
+     {
+      "id": "NATICE",
+      "url": "https://usicecenter.gov/pub/Iceberg_Tabular.csv"
+     }
+    ]
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -131.38,
+     -74.01
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "EONET_25268",
+    "title": "Iceberg B52",
+    "description": null,
+    "link": "https://eonet.gsfc.nasa.gov/api/v3/events/EONET_25268/geojson",
+    "closed": null,
+    "categories": [
+     {
+      "id": "seaLakeIce",
+      "title": "Sea and Lake Ice"
+     }
+    ],
+    "geometryDates": [
+     "2026-10-09 00:00:00",
+     "2026-12-11 00:00:00"
+    ]
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -130.24,
+      -74.4
+     ],
+     [
+      -131.38,
+      -74.01
+     ]
+    ]
+   }
+  }
+ ]
+}

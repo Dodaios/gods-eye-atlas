@@ -1,0 +1,45 @@
+{
+  "id": "nasa-eonet",
+  "name": "NASA EONET Natural Events",
+  "provider": "NASA Earth Observatory Natural Event Tracker",
+  "provider_url": "https://eonet.gsfc.nasa.gov",
+  "description": "Open natural events such as wildfires, storms, volcanoes and icebergs, collected by NASA from many agencies.",
+  "documentation_url": "https://eonet.gsfc.nasa.gov/docs/v3",
+  "license": {
+    "name": "NASA open data",
+    "url": "https://www.earthdata.nasa.gov/engage/open-data-services-software-policies/data-use-guidance",
+    "attribution": "NASA Earth Observatory Natural Event Tracker (EONET)",
+    "attribution_url": "https://eonet.gsfc.nasa.gov"
+  },
+  "format": "geojson",
+  "request": {
+    "url": "https://eonet.gsfc.nasa.gov/api/v3/events/geojson?status=open&days=60",
+    "interval_secs": 3600,
+    "min_interval_secs": 600
+  },
+  "complete": true,
+  "mapping": {
+    "key": "/properties/id",
+    "title": "/properties/title",
+    "time": { "from": "/properties/date" },
+    "url": "/properties/sources/0/url",
+    "attributes": {
+      "category": "/properties/categories/0/title",
+      "reported_by": "/properties/sources/0/id",
+      "magnitude": "/properties/magnitudeValue",
+      "magnitude_unit": "/properties/magnitudeUnit"
+    }
+  },
+  "kind": "natural_event",
+  "layer": { "title": "Natural events", "group": "Natural events", "style": { "color": "#e8a14c", "shape": "diamond" } },
+  "freshness": { "current_within_secs": 172800, "stale_after_secs": 604800 },
+  "policy": {
+    "classification": "public",
+    "retention_days": null,
+    "redistribute": true,
+    "ai_local": true,
+    "ai_external": true,
+    "export": true,
+    "public_web": true
+  }
+}

@@ -19,6 +19,7 @@ pub fn parse(m: &Manifest, body: &[u8], now: Timestamp) -> Result<Batch, Connect
     }
     let total = items.len();
     let mut batch = Batch::default();
+    let mut nameless = false;
     let mut series: BTreeMap<String, SeriesBatch> = BTreeMap::new();
     let mut groups: BTreeMap<String, Vec<Record>> = BTreeMap::new();
     let mut records: BTreeMap<String, Record> = BTreeMap::new();
@@ -42,8 +43,16 @@ pub fn parse(m: &Manifest, body: &[u8], now: Timestamp) -> Result<Batch, Connect
                     Entry::Occupied(_) => {}
                 }
             }
-            Err(e) if batch.rejected.len() < 100 => batch.rejected.push(format!("entry {}: {e}", i + 1)),
-            Err(_) => {}
+            Err(e) => {
+                match text(&m.mapping.key, item).filter(|_| m.aggregate.is_none()) {
+                    Some(key) => batch.unread_keys.push(key),
+                    // It could be anything, or be missing in a total.
+                    None => nameless = true,
+                }
+                if batch.rejected.len() < 100 {
+                    batch.rejected.push(format!("entry {}: {e}", i + 1));
+                }
+            }
         }
     }
     if total > 0 && records.is_empty() && groups.is_empty() {
@@ -55,7 +64,7 @@ pub fn parse(m: &Manifest, body: &[u8], now: Timestamp) -> Result<Batch, Connect
             groups.into_iter().filter(|(_, g)| g.len() >= a.min_group_size as usize).map(|(k, g)| total_of(m, a, &k, &g, now)).collect();
     }
     batch.series = series.into_values().collect();
-    batch.complete = m.complete || m.aggregate.is_some();
+    batch.complete = (m.complete || m.aggregate.is_some()) && !nameless;
     Ok(batch)
 }
 

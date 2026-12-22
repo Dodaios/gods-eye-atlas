@@ -65,6 +65,8 @@ pub struct Batch {
     pub rejected: Vec<String>,
     /// The response lists everything there is: what it no longer has is over.
     pub complete: bool,
+    /// Keys of skipped items. They are still listed, so nothing about them is over.
+    pub unread_keys: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
