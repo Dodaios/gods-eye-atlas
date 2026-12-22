@@ -228,6 +228,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "atlas-connector-aircraft"
+version = "0.1.0"
+dependencies = [
+ "atlas-connector",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
 name = "atlas-connector-avinor"
 version = "0.1.0"
 dependencies = [
@@ -242,12 +255,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "atlas-connector-cameras"
+version = "0.1.0"
+dependencies = [
+ "atlas-connector",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
 name = "atlas-connector-dwd-uvi"
 version = "0.1.0"
 dependencies = [
  "atlas-connector",
  "chrono",
  "chrono-tz",
+ "serde",
+ "serde_json",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "atlas-connector-environment"
+version = "0.1.0"
+dependencies = [
+ "atlas-connector",
+ "chrono",
+ "csv",
  "serde",
  "serde_json",
  "tokio",
@@ -311,6 +349,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "atlas-connector-stations"
+version = "0.1.0"
+dependencies = [
+ "atlas-connector",
+ "chrono",
+ "csv",
+ "flate2",
+ "serde",
+ "serde_json",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
 name = "atlas-connector-usgs"
 version = "0.1.0"
 dependencies = [
@@ -320,6 +372,20 @@ dependencies = [
  "serde_json",
  "tokio",
  "wiremock",
+]
+
+[[package]]
+name = "atlas-connector-warnings"
+version = "0.1.0"
+dependencies = [
+ "atlas-connector",
+ "chrono",
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "tokio",
+ "wiremock",
+ "zip",
 ]
 
 [[package]]
@@ -3226,6 +3292,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
+name = "typed-path"
+version = "0.12.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54ec2755506471f54baf5e4bb5499d8e510cc1caf271270e778a736bd2d7336c"
+
+[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3967,6 +4039,19 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "zip"
+version = "8.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d04a6b5381502aa6087c94c669499eb1602eb9c5e8198e534de571f7154809b"
+dependencies = [
+ "crc32fast",
+ "flate2",
+ "indexmap",
+ "memchr",
+ "typed-path",
 ]
 
 [[package]]

@@ -225,6 +225,8 @@ fn descriptor(host: &str) -> SourceDescriptor {
         layers: vec![],
         lifecycle: Lifecycle::Ready,
         simulated: false,
+        keeps: Keeps::default(),
+        on_demand: None,
         known_limitations: vec![
             "Model output, not measurements; at 1° resolution, coasts, mountains and local showers are smoothed.".into(),
             "Precipitation is the rate at the stated moment, not a sum over the hours between two steps.".into(),

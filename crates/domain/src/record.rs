@@ -17,6 +17,15 @@ pub mod kinds {
     pub const SATELLITE_SCENE: &str = "satellite_scene";
     pub const ROAD_CLOSURE: &str = "road_closure";
     pub const CUSTOM: &str = "custom";
+    pub const STATION_WEATHER: &str = "station_weather";
+    pub const SEA_STATE: &str = "sea_state";
+    pub const FIRE: &str = "fire";
+    pub const AIR_QUALITY: &str = "air_quality";
+    pub const WARNING: &str = "warning";
+    pub const DISASTER: &str = "disaster";
+    /// A camera that an authority publishes itself. Its picture is only fetched to be looked at.
+    pub const CAMERA: &str = "camera";
+    pub const AIRCRAFT: &str = "aircraft";
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Default)]

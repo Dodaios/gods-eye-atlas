@@ -72,9 +72,12 @@ fn descriptor(host: &str) -> SourceDescriptor {
             style: LayerStyle { color: "#e6d37a".into(), shape: "plane".into(), radius_by_value: vec![], color_by_value: vec![] },
             visible_by_default: true,
             window_hours: None,
+            zoom: ZoomRule::from(3.0),
         }],
         lifecycle: Lifecycle::Pilot,
         simulated: false,
+        keeps: Keeps::default(),
+        on_demand: None,
         known_limitations: vec![
             "Avinor does not guarantee completeness or timeliness.".into(),
             "A missing status means that none was published, not that a flight is on time.".into(),

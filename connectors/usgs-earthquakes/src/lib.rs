@@ -66,9 +66,12 @@ fn descriptor(host: &str) -> SourceDescriptor {
             },
             visible_by_default: true,
             window_hours: Some(168),
+            zoom: ZoomRule { min_value: vec![[0.0, 4.5], [3.0, 2.5], [5.0, -10.0]], ..Default::default() },
         }],
         lifecycle: Lifecycle::Pilot,
         simulated: false,
+        keeps: Keeps::default(),
+        on_demand: None,
         known_limitations: vec![
             "Automatic solutions are revised, and sometimes withdrawn, in the minutes to days after an event.".into(),
             "Events below about M 4.5 are not reported completely outside North America.".into(),

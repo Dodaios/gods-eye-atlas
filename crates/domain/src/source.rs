@@ -55,7 +55,8 @@ pub struct Freshness {
 pub struct LayerStyle {
     /// Accent colour as `#rrggbb`.
     pub color: String,
-    /// One of the map's marker shapes: `circle`, `ring`, `diamond`, `square`, `triangle`, `bar`, `plane`.
+    /// One of the map's marker shapes: `circle`, `ring`, `diamond`, `square`, `triangle`, `bar`, `plane`,
+    /// `camera`, `drop`, `flame`, `wind`.
     pub shape: String,
     /// `[value, radius in px]` pairs; empty means a fixed size.
     #[serde(default)]
@@ -78,6 +79,57 @@ pub struct LayerSpec {
     /// Default time window in hours for events; `null` shows whatever is currently valid.
     #[serde(default)]
     pub window_hours: Option<u32>,
+    /// What is seen at which distance.
+    #[serde(default)]
+    pub zoom: ZoomRule,
+}
+
+/// From far away only what matters for the whole Earth is shown; the closer one looks, the more
+/// appears. Zoom 0 is the whole Earth, 4 a continent, 7 a region, 10 a city, 14 a street.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct ZoomRule {
+    /// The layer appears from this zoom on. Layers that begin later than 4 are only ever asked for
+    /// in the part of the Earth being looked at.
+    pub from: f64,
+    /// `[zoom, smallest value]` pairs in rising order: from that zoom on, entries of at least that
+    /// value are shown. Empty means all of them.
+    pub min_value: Vec<[f64; 2]>,
+    /// This layer gives way as soon as the named one has something to show for the same place.
+    pub replaced_by: Option<String>,
+}
+
+impl ZoomRule {
+    pub fn from(zoom: f64) -> Self {
+        ZoomRule { from: zoom, ..Default::default() }
+    }
+}
+
+/// What this installation keeps of a source.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Keeps {
+    /// Every version of every entry, so that the past can be shown as it was known.
+    #[default]
+    Versions,
+    /// Only the newest state. For networks of thousands of stations whose every value would be a
+    /// new version.
+    Latest,
+    /// Nothing: what the source reports lives in memory until the next report and is never written
+    /// down. For everything that moves, so that nobody's way can be followed afterwards.
+    Nothing,
+}
+
+/// Asked only about the part of the Earth somebody is looking at, and only while they do.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct OnDemand {
+    /// Side of the square cells in degrees that are asked for. The same cell is asked for once,
+    /// however many people look at it.
+    pub cell_deg: f64,
+    /// An answer counts as fresh for this long.
+    pub keep_secs: u64,
+    /// Requests this installation makes in one day at most.
+    pub per_day: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -106,6 +158,11 @@ pub struct SourceDescriptor {
     /// True for demonstration data. It is labelled SIMULATED everywhere and never published.
     #[serde(default)]
     pub simulated: bool,
+    #[serde(default)]
+    pub keeps: Keeps,
+    /// `null` for sources that are asked for everything on a schedule.
+    #[serde(default)]
+    pub on_demand: Option<OnDemand>,
     #[serde(default)]
     pub known_limitations: Vec<String>,
 }

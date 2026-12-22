@@ -77,9 +77,12 @@ fn descriptor(host: &str) -> SourceDescriptor {
             },
             visible_by_default: true,
             window_hours: None,
+            zoom: ZoomRule::from(4.0),
         }],
         lifecycle: Lifecycle::Pilot,
         simulated: false,
+        keeps: Keeps::default(),
+        on_demand: None,
         known_limitations: vec![
             "The file names places without coordinates; positions are those of a DWD station in the same place.".into(),
             "Values are whole numbers for the daily maximum, not hourly values.".into(),

@@ -358,9 +358,12 @@ impl Manifest {
                 style: self.layer.style.clone(),
                 visible_by_default: true,
                 window_hours: self.layer.window_hours,
+                zoom: ZoomRule::default(),
             }],
             lifecycle: Lifecycle::Ready,
             simulated: self.simulated,
+            keeps: Keeps::default(),
+            on_demand: None,
             known_limitations: vec![],
         }
     }

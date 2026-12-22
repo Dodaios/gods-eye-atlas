@@ -64,9 +64,12 @@ pub fn descriptor(id: &str, kind: &str, policy: DataPolicy) -> SourceDescriptor 
             style: LayerStyle { color: "#ffffff".into(), shape: "circle".into(), radius_by_value: vec![], color_by_value: vec![] },
             visible_by_default: true,
             window_hours: Some(168),
+            zoom: ZoomRule::default(),
         }],
         lifecycle: Lifecycle::Ready,
         simulated: false,
+        keeps: Keeps::default(),
+        on_demand: None,
         known_limitations: vec![],
     }
 }

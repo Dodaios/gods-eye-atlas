@@ -12,7 +12,7 @@ pub use atlas_domain as domain;
 pub use fetcher::{Fetched, Fetcher, FetcherConfig, redact_url};
 pub use network::{NetworkPolicy, Place, Usage, UsageSnapshot, place_of};
 
-use atlas_domain::{Grid, Record, SeriesBatch, SourceDescriptor, Timestamp};
+use atlas_domain::{BBox, Grid, Moving, Record, SeriesBatch, SourceDescriptor, Timestamp};
 use std::time::Duration;
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -59,6 +59,8 @@ pub struct Batch {
     pub records: Vec<Record>,
     pub series: Vec<SeriesBatch>,
     pub grids: Vec<Grid>,
+    /// Only from sources that keep nothing.
+    pub moving: Vec<Moving>,
     /// Time of the newest data in the response, as stated by the provider.
     pub data_timestamp: Option<Timestamp>,
     /// Items that were skipped because they failed validation, with the reason.
@@ -85,5 +87,14 @@ pub struct FetchContext {
 pub trait Connector: Send + Sync {
     fn descriptor(&self) -> &SourceDescriptor;
 
-    async fn fetch(&self, ctx: &FetchContext) -> Result<FetchOutcome, ConnectorError>;
+    /// Everything the source has. Sources with [`SourceDescriptor::on_demand`] are never asked for
+    /// that and need not implement it.
+    async fn fetch(&self, _ctx: &FetchContext) -> Result<FetchOutcome, ConnectorError> {
+        Err(ConnectorError::Config("this source is only asked for the part being looked at".into()))
+    }
+
+    /// Everything inside `area`, one cell of [`SourceDescriptor::on_demand`].
+    async fn fetch_area(&self, _ctx: &FetchContext, _area: BBox) -> Result<FetchOutcome, ConnectorError> {
+        Err(ConnectorError::Config("this source cannot be asked for a part".into()))
+    }
 }

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/domain", "crates/connector", "crates/storage", "crates/forecast", "crates/ai", "crates/core", "crates/api", "apps/atlas", "apps/mcp", "tests/lab", "examples/standalone-connector", "connectors/usgs-earthquakes", "connectors/pegelonline", "connectors/avinor", "connectors/dwd-uvi", "connectors/noaa-gfs", "connectors/sentinel2", "connectors/generic"]
+members = ["crates/domain", "crates/connector", "crates/storage", "crates/forecast", "crates/ai", "crates/core", "crates/api", "apps/atlas", "apps/mcp", "tests/lab", "examples/standalone-connector", "connectors/usgs-earthquakes", "connectors/pegelonline", "connectors/avinor", "connectors/dwd-uvi", "connectors/noaa-gfs", "connectors/sentinel2", "connectors/generic", "connectors/stations", "connectors/environment", "connectors/warnings", "connectors/cameras", "connectors/aircraft"]
 exclude = ["apps/desktop/src-tauri"]
 
 [workspace.package]
@@ -26,6 +26,11 @@ atlas-connector-dwd-uvi = { path = "connectors/dwd-uvi" }
 atlas-connector-noaa-gfs = { path = "connectors/noaa-gfs" }
 atlas-connector-sentinel2 = { path = "connectors/sentinel2" }
 atlas-connector-generic = { path = "connectors/generic" }
+atlas-connector-stations = { path = "connectors/stations" }
+atlas-connector-environment = { path = "connectors/environment" }
+atlas-connector-warnings = { path = "connectors/warnings" }
+atlas-connector-cameras = { path = "connectors/cameras" }
+atlas-connector-aircraft = { path = "connectors/aircraft" }
 
 anyhow = "1.0.105"
 async-trait = "0.1"

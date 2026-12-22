@@ -46,9 +46,12 @@ fn descriptor(host: &str) -> SourceDescriptor {
             style: LayerStyle { color: "#8fd6c4".into(), shape: "triangle".into(), radius_by_value: vec![], color_by_value: vec![] },
             visible_by_default: false,
             window_hours: None,
+            zoom: ZoomRule::from(5.0),
         }],
         lifecycle: Lifecycle::Pilot,
         simulated: false,
+        keeps: Keeps::default(),
+        on_demand: None,
         known_limitations: vec![
             "Only some gauges have a published forecast.".into(),
             "In the short-range forecast the provider calls the later values estimates.".into(),

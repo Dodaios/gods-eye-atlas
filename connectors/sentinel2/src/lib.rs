@@ -242,9 +242,12 @@ fn descriptor(host: &str, areas: &[Area]) -> SourceDescriptor {
             },
             visible_by_default: false,
             window_hours: None,
+            zoom: ZoomRule::from(5.0),
         }],
         lifecycle: Lifecycle::Ready,
         simulated: false,
+        keeps: Keeps::default(),
+        on_demand: None,
         known_limitations: vec![
             "A satellite passes every two to five days, and clouds hide the ground on many passes.".into(),
             "Cloud cover is an estimate for the whole 110 km tile, not for the water inside it.".into(),

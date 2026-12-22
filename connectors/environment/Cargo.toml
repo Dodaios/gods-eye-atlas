@@ -1,0 +1,21 @@
+[package]
+name = "atlas-connector-environment"
+description = "Fires seen by satellites (NASA FIRMS), air quality (Sensor.Community) and river gauges in the United States (USGS)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+atlas-connector.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+csv = "1.4"
+
+[dev-dependencies]
+tokio.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

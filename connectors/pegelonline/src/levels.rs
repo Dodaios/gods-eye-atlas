@@ -46,9 +46,12 @@ fn descriptor(host: &str) -> SourceDescriptor {
             style: LayerStyle { color: "#4cc3e8".into(), shape: "bar".into(), radius_by_value: vec![], color_by_value: vec![] },
             visible_by_default: true,
             window_hours: None,
+            zoom: ZoomRule::from(4.0),
         }],
         lifecycle: Lifecycle::Pilot,
         simulated: false,
+        keeps: Keeps::default(),
+        on_demand: None,
         known_limitations: vec![
             "Values are unchecked raw measurements.".into(),
             "Levels are relative to each gauge's own zero point; values of different gauges cannot be compared directly.".into(),
