@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>God's Eye Atlas</title>
+  <path d="M4 32C12 18 21 11 32 11s20 7 28 21c-8 14-17 21-28 21S12 46 4 32Z" fill="#f3ead7"/>
+  <circle cx="32" cy="32" r="15.5" fill="#152838"/>
+  <g fill="none" stroke="#f3ead7" stroke-width="2.4">
+    <path d="M16.5 32h31M19.2 23.5h25.6M19.2 40.5h25.6"/>
+    <ellipse cx="32" cy="32" rx="7" ry="15.5"/>
+  </g>
+</svg>

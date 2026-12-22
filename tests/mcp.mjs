@@ -56,8 +56,16 @@ for (const [name, connect] of Object.entries(clients)) {
 
   if (process.env.ATLAS_DATA_DIR || url) {
     const w = (await call("get_weather", { place: "Oslo" })).structuredContent;
-    console.log(name, "Oslo:", w.data.values?.map((v) => `${v.what} ${v.value.toFixed(1)} ${v.unit}`).join(", "), "|", w.sources[0]?.attribution);
+    console.log(
+      name,
+      "Oslo:",
+      w.data.values?.map((v) => `${v.what} ${v.value.toFixed(1)} ${v.unit}`).join(", "),
+      "|",
+      w.sources[0]?.attribution,
+    );
   }
-  console.log(`${name}: ${tools.length} tools, server ${c.getServerVersion()?.version}, protocol ${c.getNegotiatedProtocolVersion?.() ?? "negotiated by initialize"}`);
+  console.log(
+    `${name}: ${tools.length} tools, server ${c.getServerVersion()?.version}, protocol ${c.getNegotiatedProtocolVersion?.() ?? "negotiated by initialize"}`,
+  );
   await c.close();
 }

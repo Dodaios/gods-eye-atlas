@@ -1,0 +1,41 @@
+{
+  "name": "atlas-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:public": "tsc --noEmit && vite build --mode public",
+    "check": "tsc --noEmit && biome check .",
+    "test": "vitest run",
+    "types": "pnpm dlx --package=openapi-typescript@7.13.0 --package=typescript@5.9.3 openapi-typescript ../../target/openapi.json -o src/data/schema.d.ts --root-types --root-types-no-schema-prefix"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "3.1.5",
+    "@fontsource-variable/archivo": "5.3.1",
+    "@fontsource-variable/source-serif-4": "5.3.2",
+    "@tanstack/react-query": "5.108.9",
+    "@xyflow/react": "13.1.0",
+    "d3-contour": "4.0.3",
+    "lucide-react": "1.95.0",
+    "maplibre-gl": "6.23.1",
+    "openapi-fetch": "0.17.0",
+    "pmtiles": "4.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zustand": "5.1.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/d3-contour": "3.0.6",
+    "@types/geojson": "7946.0.16",
+    "@types/node": "22.19.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "jsdom": "31.3.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

@@ -4,7 +4,7 @@
 #   pip install tippecanoe           # provides the tippecanoe binary
 #   scripts/build-basemap.sh [cache-dir]
 #
-# Output: data/basemap/world.pmtiles
+# Output: apps/web/public/basemap/world.pmtiles
 set -euo pipefail
 
 # Pinned to an exact commit so the output is reproducible.
@@ -12,7 +12,7 @@ NE_COMMIT="${NE_COMMIT:-ca96624a56bd078437bca8184e78163e5039ad19}"
 BASE="https://raw.githubusercontent.com/nvkelso/natural-earth-vector/${NE_COMMIT}/geojson"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CACHE="${1:-$ROOT/.cache/natural-earth}"
-OUT="$ROOT/data/basemap/world.pmtiles"
+OUT="$ROOT/apps/web/public/basemap/world.pmtiles"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$CACHE" "$(dirname "$OUT")"
