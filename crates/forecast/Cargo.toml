@@ -8,6 +8,12 @@ repository.workspace = true
 
 [dependencies]
 atlas-domain.workspace = true
+chrono.workspace = true
+schemars.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
 
 [lints]
 workspace = true
