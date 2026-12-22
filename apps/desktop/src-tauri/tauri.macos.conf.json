@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "targets": ["dmg"],
+    "macOS": {
+      "bundleName": "God's Eye Atlas",
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-"
+    }
+  }
+}

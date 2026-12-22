@@ -1,0 +1,193 @@
+name: Release
+
+# A tag such as v0.2.0 prepares a draft; nothing is public before a person publishes it. Started by
+# hand, everything is built and kept as artifacts of the run, without a release.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  RUST_VERSION: 1.97.0
+  PNPM_VERSION: 10.28.0
+  NODE_VERSION: 22
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Windows runners have no NASM; the cryptography library brings its assembled files.
+  AWS_LC_SYS_PREBUILT_NASM: 1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: One version everywhere
+        id: version
+        run: |
+          server=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          desktop=$(sed -n '0,/^version = /s/^version = "\(.*\)"/\1/p' apps/desktop/src-tauri/Cargo.toml)
+          if [ "$server" != "$desktop" ]; then
+            echo "::error::the server has version $server, the desktop app $desktop"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$server" ]; then
+            echo "::error::the tag $GITHUB_REF_NAME does not fit version $server"
+            exit 1
+          fi
+          echo "version=$server" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir apps/web build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web
+          path: apps/web/dist
+          retention-days: 3
+
+  # No caches here: what goes into a release is built from scratch.
+  programs:
+    needs: web
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            system: linux
+            bundles: deb,rpm
+          - os: windows-2025
+            system: windows
+            bundles: nsis
+          - os: macos-15
+            system: macos
+            bundles: dmg
+            # One app for Apple and Intel processors.
+            target: universal-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web
+          path: apps/web/dist
+      - name: System packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal && rustup default "$RUST_VERSION"
+      - if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - name: Server
+        run: scripts/package-server.sh out
+      - name: Desktop app
+        working-directory: apps/desktop
+        env:
+          BUNDLES: ${{ matrix.bundles }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          pnpm dlx @tauri-apps/cli@2.13.1 build --bundles "$BUNDLES" ${TARGET:+--target "$TARGET"} -- --locked
+          find src-tauri/target -path '*/release/bundle/*' -type f \
+            \( -name '*.deb' -o -name '*.rpm' -o -name '*-setup.exe' -o -name '*.dmg' \) -exec cp {} ../../out/ \;
+          ls -l ../../out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs-${{ matrix.system }}
+          path: out/*
+          if-no-files-found: error
+
+  image:
+    needs: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.web.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -f deploy/Dockerfile -t gods-eye-atlas -t "gods-eye-atlas:$VERSION" .
+      - run: deploy/check-image.sh
+      - name: Save as an archive for docker load
+        run: |
+          mkdir out
+          docker save "gods-eye-atlas:$VERSION" | gzip -9 > "out/gods-eye-atlas-image-$VERSION-linux-amd64.tar.gz"
+      - name: Parts list of the image
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: gods-eye-atlas:${{ needs.web.outputs.version }}
+          format: cyclonedx-json
+          output-file: out/gods-eye-atlas-image-${{ needs.web.outputs.version }}.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Parts list of the sources
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: out/gods-eye-atlas-${{ needs.web.outputs.version }}.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs-image
+          path: out/*
+          if-no-files-found: error
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: [web, programs, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.web.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: programs-*
+          merge-multiple: true
+          path: out
+      - name: Checksums
+        working-directory: out
+        run: |
+          for f in *' '*; do [ -e "$f" ] && mv "$f" "${f// /-}"; done
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" .
+          cat SHA256SUMS
+      - name: Where and from what these files were built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: out/SHA256SUMS
+      - name: Draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "God's Eye Atlas $VERSION" --generate-notes out/*

@@ -1,0 +1,47 @@
+# A server for several people. Needs the address they use:
+#
+#   export ATLAS_PUBLIC_URL=https://your.address
+#   docker compose -f deploy/compose.yaml up --build --detach
+#   docker compose -f deploy/compose.yaml exec -T atlas /app/atlas users add <name> --role admin < password.txt
+#
+# It listens on this machine only. Put a proxy with HTTPS in front, for example with
+# compose.https.yaml.
+
+name: gods-eye-atlas
+
+services:
+  atlas:
+    image: gods-eye-atlas
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    environment:
+      ATLAS_PUBLIC_URL: ${ATLAS_PUBLIC_URL:?set it to the address people use, such as https://your.address}
+      # Keys of data sources and AI providers come as ATLAS_SECRET_<NAME>, or as a mounted file:
+      # ATLAS_SECRET_EXAMPLE_FILE: /run/secrets/example
+    ports:
+      - "127.0.0.1:${ATLAS_PORT:-8787}:8787"
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 1g
+          pids: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+volumes:
+  data:

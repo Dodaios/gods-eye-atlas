@@ -1,0 +1,38 @@
+name: Data source
+description: Suggest a public data source, or report that one delivers wrong or no data
+labels: [data source]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is it about?
+      options:
+        - A source delivers wrong data
+        - A source no longer delivers data
+        - A new source
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source and provider
+    validations:
+      required: true
+  - type: input
+    id: documentation
+    attributes:
+      label: Documentation of the provider
+      placeholder: https://
+  - type: input
+    id: licence
+    attributes:
+      label: Licence or terms of use
+      description: For new sources. Without a licence that allows it, a source cannot be added.
+      placeholder: https://
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: For wrong data, the record as shown and what the provider itself says, with times in UTC
+    validations:
+      required: true

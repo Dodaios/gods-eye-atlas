@@ -1,0 +1,37 @@
+name: Server image
+
+# Once a person has published a release, its image goes to the registry of this repository. The
+# image is the one attached to the release, not a new build.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  push:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Fetch and verify
+        run: |
+          gh release download "$TAG" --pattern 'gods-eye-atlas-image-*-linux-amd64.tar.gz' --output image.tar.gz
+          gh attestation verify image.tar.gz --repo "$GH_REPO"
+      - name: Push
+        run: |
+          version=${TAG#v}
+          image=ghcr.io/${GH_REPO,,}
+          docker load --input image.tar.gz
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag "gods-eye-atlas:$version" "$image:$version"
+          docker push "$image:$version"
+          docker logout ghcr.io

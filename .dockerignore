@@ -1,0 +1,23 @@
+# Only what the image needs, so that databases, keys and build results never enter it.
+*
+!Cargo.toml
+!Cargo.lock
+!LICENSE
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!crates
+!connectors
+!examples
+!data
+!tests/lab
+!tests/package.json
+!apps/atlas
+!apps/mcp
+!apps/web
+**/target
+**/node_modules
+**/dist
+**/dist-public
+**/.env*
+**/*.db
+**/*.db-*

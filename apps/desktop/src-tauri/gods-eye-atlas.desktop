@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=God's Eye Atlas
+Comment={{comment}}
+Comment[de]=Eine Karte öffentlicher Geodaten auf dem eigenen Rechner
+Exec={{exec}}
+Icon={{icon}}
+Categories=Education;Geography;
+Terminal=false
+StartupWMClass=gods-eye-atlas

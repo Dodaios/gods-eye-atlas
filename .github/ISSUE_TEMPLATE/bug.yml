@@ -1,0 +1,44 @@
+name: Something does not work
+description: A fault in the desktop app, the server or the web application
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Please report security problems privately: tab **Security**, then **Report a vulnerability**.
+        Remove keys, passwords and private addresses from everything you paste here.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what did you expect?
+      placeholder: Steps that lead to it, one per line, are the most helpful.
+    validations:
+      required: true
+  - type: dropdown
+    id: form
+    attributes:
+      label: How do you run it?
+      options:
+        - Desktop app on Linux
+        - Desktop app on Windows
+        - Desktop app on macOS
+        - Server with Docker
+        - Server from the archive or built from source
+        - Public website
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown in the settings, and by `atlas --version`
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: >
+        Desktop app: `app.log` in the folder `local.gods-eye-atlas` below `~/.local/share` (Linux),
+        `%LOCALAPPDATA%` (Windows) or `~/Library/Application Support` (macOS). Docker: `docker compose logs atlas`.
+      render: text

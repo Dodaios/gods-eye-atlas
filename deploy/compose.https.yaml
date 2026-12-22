@@ -1,0 +1,42 @@
+# HTTPS with a certificate that Caddy obtains and renews. The name must lead to this machine, and
+# ports 80 and 443 must be reachable.
+#
+#   export ATLAS_DOMAIN=your.address ATLAS_PUBLIC_URL=https://your.address
+#   docker compose -f deploy/compose.yaml -f deploy/compose.https.yaml up --build --detach
+
+services:
+  atlas:
+    # Reached through Caddy only.
+    ports: !reset []
+
+  caddy:
+    image: caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    depends_on:
+      atlas:
+        condition: service_healthy
+    environment:
+      ATLAS_DOMAIN: ${ATLAS_DOMAIN:?set it to the name in ATLAS_PUBLIC_URL, without https://}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 256m
+          pids: 128
+    restart: unless-stopped
+
+volumes:
+  caddy-data:
+  caddy-config:

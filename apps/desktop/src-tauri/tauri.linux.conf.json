@@ -1,0 +1,23 @@
+{
+  "productName": "gods-eye-atlas",
+  "bundle": {
+    "targets": ["deb", "rpm"],
+    "linux": {
+      "deb": {
+        "section": "science",
+        "depends": ["libc6 (>= 2.39)"],
+        "recommends": ["xdg-utils", "gnome-keyring | kwalletmanager"],
+        "desktopTemplate": "gods-eye-atlas.desktop",
+        "files": {
+          "/usr/share/doc/gods-eye-atlas/copyright": "../../../LICENSE"
+        }
+      },
+      "rpm": {
+        "desktopTemplate": "gods-eye-atlas.desktop",
+        "files": {
+          "/usr/share/licenses/gods-eye-atlas/LICENSE": "../../../LICENSE"
+        }
+      }
+    }
+  }
+}
