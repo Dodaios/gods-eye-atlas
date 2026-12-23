@@ -58,9 +58,19 @@ The server used at most 330 MB of memory.
 | JavaScript memory with 100,000 events | 29 MB |
 | JavaScript memory after 1, 4 and 8 rounds through all nine pages, real data | 13.4, 15.0, 15.3 MB |
 | Time per picture while moving, whole world / one region | 50 ms / 33 ms, **drawn by the processor** |
+| With all 22 layers and real data, 23 December: until the map can be used | 2.1 s |
+| the same: whole world / country / street, time per picture while moving | 75 ms / 64 ms / 98 ms, **drawn by the processor** |
 | 60 pictures per second on a real graphics card | not measured, there was none |
 
-Layers with more than 5,000 entries arrive as totals per cell. A new entry reloads its own layer only.
+Layers with more than 5,000 entries arrive as totals per cell. Layers with nothing to draw are switched off in the map;
+without that a picture took 142 ms instead of 75. A new entry reloads its own layer only.
+
+## What it downloads
+
+With all sources that are on at first, about 50 MB an hour (measured over ten minutes on a fresh installation). Most
+of it are fires, air quality, and in the first two hours the shapes of warning zones in the United States. On
+a connection that is paid by volume, switch these three off under *Data sources*. Streets add a few MB for each
+new place.
 
 ## Models
 

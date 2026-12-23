@@ -1,5 +1,5 @@
 {
- "checked_on": "2026-12-22",
+ "checked_on": "2026-12-23",
  "states": [
   "PASS",
   "FAIL",
@@ -30,11 +30,11 @@
   {
    "id": "DONE-03",
    "requirement": "A complete world map is visible",
-   "actual": "Whole Earth, flat or as a globe, to zoom 6",
+   "actual": "Whole Earth, flat or as a globe; streets and buildings for the places people look at",
    "method": "Browser test, looked at by eye",
    "status": "PASS",
    "evidence": "docs/images/world.webp",
-   "remaining_risk": "No streets"
+   "remaining_risk": "Streets need the internet once for each place; the public website has none"
   },
   {
    "id": "DONE-04",
@@ -282,7 +282,7 @@
   {
    "id": "DONE-31",
    "requirement": "Tested in real browsers",
-   "actual": "35 tests in Chromium, the 7 most important also in Firefox and WebKit",
+   "actual": "41 tests in Chromium, the 9 most important also in Firefox and WebKit",
    "method": "Playwright",
    "status": "PASS",
    "evidence": "tests/e2e",
@@ -327,7 +327,7 @@
   {
    "id": "DONE-36",
    "requirement": "Licences of dependencies are documented",
-   "actual": "651 packages named with their texts",
+   "actual": "653 packages named with their texts",
    "method": "Generated and compared in CI",
    "status": "PASS",
    "evidence": "apps/web/public/third-party-licences.txt, deny.toml",
@@ -656,6 +656,78 @@
    "status": "BLOCKED",
    "evidence": "docs/DECISIONS.md",
    "remaining_risk": "See DECISIONS.md, Names"
+  },
+  {
+   "id": "NEAR-01",
+   "requirement": "The map begins with everything that may be shown",
+   "actual": "All 22 layers are on; 24 sources, 23 of them delivered real data on 22 or 23 December 2026",
+   "method": "Fresh installation with real sources, looked at by eye; test",
+   "status": "PASS",
+   "evidence": "docs/ZOOM.md, crates/core/tests/near.rs",
+   "remaining_risk": "Three sources wait until somebody has read their conditions"
+  },
+  {
+   "id": "NEAR-02",
+   "requirement": "The closer one looks, the more there is, with a list of it",
+   "actual": "A layer has a distance from which it is shown and values that matter from afar; the list is on the map and in ZOOM.md",
+   "method": "Browser test, unit tests, comparison of the list with the program",
+   "status": "PASS",
+   "evidence": "tests/e2e/near.spec.ts, apps/web/src/map/levels.test.ts",
+   "remaining_risk": ""
+  },
+  {
+   "id": "NEAR-03",
+   "requirement": "All aircraft in the air, worldwide",
+   "actual": "Built after the description of OpenSky; shown with invented data",
+   "method": "Browser test with 1,500 invented aircraft",
+   "status": "SIMULATED",
+   "evidence": "connectors/aircraft/tests, tests/e2e/near.spec.ts",
+   "remaining_risk": "OpenSky refuses the data centre this was built in, so it has to be tried from an ordinary connection. Its terms ask for a licence for live products"
+  },
+  {
+   "id": "NEAR-04",
+   "requirement": "Aircraft around a place with their flight number",
+   "actual": "266 real aircraft around New York on 22 December 2026",
+   "method": "Real answer of adsb.lol on the map; tests",
+   "status": "PASS",
+   "evidence": "connectors/aircraft/tests, tests/e2e/near.spec.ts",
+   "remaining_risk": "500 questions a day for each internet address, shared by everybody behind it"
+  },
+  {
+   "id": "NEAR-05",
+   "requirement": "Nobody can be followed",
+   "actual": "No name, no trail, no history, no search, no board, no export, no tool; nothing in the files of the installation",
+   "method": "Test that searches all files; browser test",
+   "status": "PASS",
+   "evidence": "crates/core/tests/near.rs",
+   "remaining_risk": "Where a provider does not mark military and private aircraft they are shown, without a name"
+  },
+  {
+   "id": "NEAR-06",
+   "requirement": "Official cameras in New York and elsewhere",
+   "actual": "New York 973, California 3,454, Finland 811, London 800, Singapore 8; a real picture of 7 Av at 42 St opened from the map",
+   "method": "Real sources in the browser; tests",
+   "status": "PASS",
+   "evidence": "connectors/cameras/tests, tests/e2e/near.spec.ts",
+   "remaining_risk": "New York and London are off until somebody has read the conditions. One picture for each source was opened"
+  },
+  {
+   "id": "NEAR-07",
+   "requirement": "Pictures of cameras are stored nowhere",
+   "actual": "Passed on, kept 15 seconds in memory, `no-store`",
+   "method": "Test that looks for files; browser test",
+   "status": "PASS",
+   "evidence": "crates/core/tests/near.rs, tests/e2e/near.spec.ts",
+   "remaining_risk": ""
+  },
+  {
+   "id": "NEAR-08",
+   "requirement": "Streets down to the house, also offline once seen",
+   "actual": "Pieces come through the own server and stay for 30 days; without the internet the outlines remain",
+   "method": "Real OpenFreeMap; tests; strace",
+   "status": "PASS",
+   "evidence": "crates/core/tests/near.rs, tests/offline.sh",
+   "remaining_risk": ""
   }
  ]
 }

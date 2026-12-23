@@ -262,17 +262,24 @@ export function syncLayers(
     const summed = Boolean(data?.binned);
     const key = JSON.stringify([view.style, heat, summed]);
     let state = done.get(view.id);
-    if (state?.key !== key) {
+    const fresh = state?.key !== key;
+    if (!state || fresh) {
       removeLayer(map, view.id);
       addLayer(map, view, heat, summed);
       state = { key };
       done.set(view.id, state);
     }
-    if (state.data !== data) {
+    if (fresh || state.data !== data) {
       // A layer that is not meant for this distance has no data, and what it showed before goes.
       const { points, shapes } = data ? split(data) : { points: [], shapes: [] };
       map.getSource<GeoJSONSource>(`${PREFIX}${view.id}:points`)?.setData({ type: "FeatureCollection", features: points });
       map.getSource<GeoJSONSource>(`${PREFIX}${view.id}:shapes`)?.setData({ type: "FeatureCollection", features: shapes });
+      // Two dozen layers with nothing to draw would still cost time in every picture.
+      for (const part of parts) {
+        const has = part === "area" || part === "edge" ? shapes.length : points.length;
+        if (map.getLayer(layerName(view.id, part)))
+          map.setLayoutProperty(layerName(view.id, part), "visibility", has ? "visible" : "none");
+      }
       state.data = data;
     }
   }

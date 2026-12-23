@@ -2,7 +2,7 @@
 <h1 align="center">God's Eye Atlas</h1>
 <p align="center">What happens on Earth, on one map that belongs to you.</p>
 
-![World map with earthquakes, water levels, flights and temperature](docs/images/world.webp)
+![The whole Earth with temperature, strong earthquakes, fires and disaster alerts, and the list of what every distance shows](docs/images/world.webp)
 
 The Atlas brings public data together: aircraft in the air, earthquakes, fires, weather, warnings, water levels, air
 quality, official cameras, satellite pictures. The closer you look, the more there is, down to the street. It says where every value comes from, how old it is and what it is worth. It runs on your own
@@ -18,6 +18,8 @@ computer, without an account, without telemetry, and also without the internet.
 
 **Look.** [More from closer by](docs/ZOOM.md): from the whole Earth to a camera at a crossing. Live layers, a time line that plays the past, weather fields, a globe. Damaged or missing sources
 are named, and old data is never passed off as new.
+
+![Los Angeles with official cameras, weather, a small fire and an earthquake](docs/images/city.webp)
 
 **Research.** Put entries on a board, compare them, write down questions and doubts. Every calculation is
 linked to its inputs and can be repeated.

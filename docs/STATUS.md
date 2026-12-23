@@ -1,13 +1,13 @@
 # Status
 
-As of 22 December 2026, version 0.1.0 in preparation. Nothing was released, and nothing was put on the internet.
+As of 23 December 2026, version 0.1.0 in preparation. Nothing was released, and nothing was put on the internet.
 
 Every requirement with its proof is in [acceptance.json](acceptance.json). The words there:
 **PASS** proven, **SIMULATED** proven with invented data or a fast clock only, **NOT_TESTED** built but not
 tried, **BLOCKED** something outside prevents it, **FAIL** does not work.
 
 <!-- matrix: written by scripts/status.mjs -->
-72 requirements: 57 PASS, 7 SIMULATED, 4 NOT_TESTED, 3 BLOCKED, 1 NOT_APPLICABLE.
+80 requirements: 64 PASS, 8 SIMULATED, 4 NOT_TESTED, 3 BLOCKED, 1 NOT_APPLICABLE.
 
 <details><summary>All of them</summary>
 
@@ -15,7 +15,7 @@ tried, **BLOCKED** something outside prevents it, **FAIL** does not work.
 |---|---|---|---|---|
 | DONE-01 | The desktop app can be installed on a supported system | The .deb is installed in a fresh Ubuntu 24.04 container and passes 11 checks in its real window | **PASS** | AppImage and rpm were not started; no Windows or macOS build exists |
 | DONE-02 | It starts without an account | The map is the first screen | **PASS** | – |
-| DONE-03 | A complete world map is visible | Whole Earth, flat or as a globe, to zoom 6 | **PASS** | No streets |
+| DONE-03 | A complete world map is visible | Whole Earth, flat or as a globe; streets and buildings for the places people look at | **PASS** | Streets need the internet once for each place; the public website has none |
 | DONE-04 | The map works offline | No connection is attempted | **PASS** | – |
 | DONE-05 | Five pilot products run on real sources | USGS 2,662 earthquakes, PEGELONLINE 739 gauges and 4 forecasts, Avinor 671 flights, DWD 38 places | **PASS** | The formats of the providers can change; damaged answers are reported and change nothing |
 | DONE-06 | Data quality is checked | Values are compared with raw answers in tests; nothing was rejected live | **PASS** | No independent source was compared |
@@ -43,12 +43,12 @@ tried, **BLOCKED** something outside prevents it, **FAIL** does not work.
 | DONE-28 | Backup and restore are verified | Also over a damaged database; old access stays ended | **PASS** | – |
 | DONE-29 | The CI configuration is valid | Four workflows | **PASS** | – |
 | DONE-30 | CI was run | CI | **NOT_TESTED** | It starts with a pull request or a push to main |
-| DONE-31 | Tested in real browsers | 35 tests in Chromium, the 7 most important also in Firefox and WebKit | **PASS** | Not Safari itself |
+| DONE-31 | Tested in real browsers | 41 tests in Chromium, the 9 most important also in Firefox and WebKit | **PASS** | Not Safari itself |
 | DONE-32 | Tested as a desktop app on supported systems | Linux only | **NOT_TESTED** | Windows and macOS packages are prepared and were never built |
 | DONE-33 | Performance is measured | See PERFORMANCE.md | **PASS** | No graphics card |
 | DONE-34 | Failures are tested | Provider down, damaged answers, restart, full disk (by accident, the real installation survived) | **PASS** | – |
 | DONE-35 | No serious defect is known | The reviewer knows no defect of high or medium severity any more; the low ones are listed in STATUS.md | **PASS** | – |
-| DONE-36 | Licences of dependencies are documented | 651 packages named with their texts | **PASS** | – |
+| DONE-36 | Licences of dependencies are documented | 653 packages named with their texts | **PASS** | – |
 | DONE-37 | Nothing has to be paid | No paid service is needed or used | **PASS** | – |
 | DONE-38 | Installation instructions are verified | The commands of the README on a fresh copy from GitHub: after 25 seconds all seven built-in sources had delivered | **PASS** | On a computer that already had Rust, Node and pnpm |
 | DONE-39 | Ready for contributors | Guides, templates, rules for agents | **PASS** | – |
@@ -85,6 +85,14 @@ tried, **BLOCKED** something outside prevents it, **FAIL** does not work.
 | REL-01 | Installers for Windows and macOS | Prepared in release.yml | **NOT_TESTED** | No signing certificates |
 | REL-02 | A public release exists | None | **NOT_APPLICABLE** | Needs the decision of the owner, also about the name |
 | REL-03 | Domain names are checked | Five names could not be looked up from the test machine; another well-known project has nearly the same name | **BLOCKED** | See DECISIONS.md, Names |
+| NEAR-01 | The map begins with everything that may be shown | All 22 layers are on; 24 sources, 23 of them delivered real data on 22 or 23 December 2026 | **PASS** | Three sources wait until somebody has read their conditions |
+| NEAR-02 | The closer one looks, the more there is, with a list of it | A layer has a distance from which it is shown and values that matter from afar; the list is on the map and in ZOOM.md | **PASS** | – |
+| NEAR-03 | All aircraft in the air, worldwide | Built after the description of OpenSky; shown with invented data | **SIMULATED** | OpenSky refuses the data centre this was built in, so it has to be tried from an ordinary connection. Its terms ask for a licence for live products |
+| NEAR-04 | Aircraft around a place with their flight number | 266 real aircraft around New York on 22 December 2026 | **PASS** | 500 questions a day for each internet address, shared by everybody behind it |
+| NEAR-05 | Nobody can be followed | No name, no trail, no history, no search, no board, no export, no tool; nothing in the files of the installation | **PASS** | Where a provider does not mark military and private aircraft they are shown, without a name |
+| NEAR-06 | Official cameras in New York and elsewhere | New York 973, California 3,454, Finland 811, London 800, Singapore 8; a real picture of 7 Av at 42 St opened from the map | **PASS** | New York and London are off until somebody has read the conditions. One picture for each source was opened |
+| NEAR-07 | Pictures of cameras are stored nowhere | Passed on, kept 15 seconds in memory, `no-store` | **PASS** | – |
+| NEAR-08 | Streets down to the house, also offline once seen | Pieces come through the own server and stay for 30 days; without the internet the outlines remain | **PASS** | – |
 
 </details>
 <!-- /matrix -->
@@ -96,6 +104,7 @@ tried, **BLOCKED** something outside prevents it, **FAIL** does not work.
 | Windows and macOS packages | no such computer was available | run `release.yml`, install, use `smoke.mjs` as a list of steps |
 | AppImage and rpm | built by the workflow, never started | a computer with Fedora, for example |
 | The GitHub workflows | they start with a pull request or a push to `main` | open a pull request |
+| Aircraft worldwide (OpenSky) | it refuses connections from the data centre of the test machine | read the conditions, switch it on at home, and look at the map after a minute |
 | 60 pictures per second | no graphics card | an ordinary computer |
 | Looking things up in Wikipedia | it refused the shared address of the test machine (429) | try it from an ordinary connection |
 | A real data catalogue | none could be reached from the test machine | a CKAN portal of a city |
@@ -114,8 +123,12 @@ tried, **BLOCKED** something outside prevents it, **FAIL** does not work.
   better, and the page shows both.
 - **Small models make mistakes.** The check finds invented numbers, not wrong conclusions.
 - **Oslo only.** Other Avinor airports need a line of configuration in the code.
-- **No official warnings** (storm, flood) are connected yet.
-- **The base map** ends at zoom 6 and has no streets.
+- **No official flood warnings** for the Rhine are connected. Storm and frost warnings of the German Weather Service are.
+- **Aircraft worldwide were never seen live.** See NEAR-03 above.
+- **Aircraft nearby** stop for the day after 450 questions, about six hours of watching one place.
+- **Ships** are not shown: no worldwide source without a key was found.
+- **Networks with thousands of stations** (airports, buoys, fires, air, cameras) keep the present only.
+- **Streets** need the internet once for each place, and the public website has none.
 - **Local installation without the desktop app**: every program of the same computer can use it.
 - **Linux desktop app** needs glibc 2.39 (Ubuntu 24.04 or newer).
 - **`chrono`** is no longer developed; no flaw is known.
@@ -124,8 +137,9 @@ tried, **BLOCKED** something outside prevents it, **FAIL** does not work.
 ## What could come next
 
 1. Decide on a name, then the first release with tested Windows and macOS packages.
-2. Official warnings: DWD, GDACS, Copernicus EMS.
+2. More official cameras (British Columbia, Hong Kong, New South Wales, Norway) once their terms are read, and
+   511NY with a free key.
 3. A second earthquake source, to show where providers disagree.
-4. More detailed base maps as optional downloads.
+4. Street maps of whole regions as optional downloads, for places without the internet.
 5. Calling tools of other MCP servers, with the same approval as sources.
 6. Replace `chrono`.
