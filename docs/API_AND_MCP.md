@@ -28,6 +28,8 @@ curl -H "Authorization: Bearer $ATLAS_KEY" "http://127.0.0.1:8787/api/v1/records
 - Unknown parameters and fields are refused, so a typing mistake does not go unnoticed. The exceptions are
   boards, settings and models, where the server ignores them.
 - `GET /api/v1/activity/stream` sends new journal entries as server-sent events.
+- `POST /api/v1/layers/{id}/look` with a `bbox` has the provider of a layer asked about a place, for layers with
+  `on_demand`. Aircraft are shown to people who are signed in; a program with a key does not get them.
 - Revoking a key works from the next request on and ends open streams.
 
 There is no separate SDK. Clients can be generated from the description; the web interface itself uses

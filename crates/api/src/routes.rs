@@ -43,7 +43,9 @@ pub(crate) fn api() -> Api {
     a.add(Get, "/places", "map", Read, "Cities and airports by name", |_, q: PlaceQuery| Ok(places::find(&q.q, q.limit.unwrap_or(8).min(50))));
 
     a.add(Get, "/records", "records", Read, "Records by kind, area, time, value and text", |c, f: RecordFilter| c.atlas.records(&c.viewer(), &f));
-    a.add(Get, "/records/{id}", "records", Read, "One record", |c, _: Nothing| c.atlas.record(&c.viewer(), c.id()));
+    a.add(Get, "/records/{id}", "records", Read, "One record", |c, _: Nothing| {
+        c.atlas.moving_record(&c.viewer(), c.id()).unwrap_or_else(|| c.atlas.record(&c.viewer(), c.id()))
+    });
     a.add(Get, "/records/{id}/revisions", "records", Read, "All stored revisions of a record", |c, _: Nothing| c.atlas.revisions(&c.viewer(), c.id()));
     a.raw(Get, "/records/{id}/preview", "records", Read, "The preview of a satellite scene, or what a camera shows now", preview).produces("image/*");
     a.add(Get, "/comparisons", "records", Read, "Difference between the same field of two records", |c, q: Pair| c.atlas.compare_records(&c.viewer(), &q.left, &q.right, &q.field));

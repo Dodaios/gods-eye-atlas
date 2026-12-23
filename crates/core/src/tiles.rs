@@ -16,6 +16,8 @@ const MAX_TILE_BYTES: usize = 4 * 1024 * 1024;
 const FRESH: Duration = Duration::days(30);
 /// Pieces are kept up to this size together, those not used for longest go first.
 const MAX_STORED: u64 = 600 * 1024 * 1024;
+/// An empty piece takes a place on the disk as well.
+const LEAST: u64 = 4096;
 /// So that a fast flight over the map does not ask for hundreds of pieces at once.
 const AT_ONCE: usize = 8;
 
@@ -44,6 +46,8 @@ pub(crate) struct Tiles {
     turns: Semaphore,
     http: OnceLock<Fetcher>,
     servers: MapServers,
+    /// Bytes stored, as far as this program knows; counted once at the first new piece.
+    stored: std::sync::Mutex<Option<u64>>,
 }
 
 /// Addresses in front of the numbers of a piece.
@@ -70,7 +74,7 @@ impl MapServers {
 
 impl Tiles {
     pub fn new(servers: MapServers) -> Self {
-        Tiles { turns: Semaphore::new(AT_ONCE), http: OnceLock::new(), servers }
+        Tiles { turns: Semaphore::new(AT_ONCE), http: OnceLock::new(), servers, stored: Default::default() }
     }
 }
 
@@ -141,11 +145,10 @@ impl Atlas {
         let asked = if self.map_settings()?.details { self.ask_for_tile(map, &day, z, x, y).await } else { Err(ConnectorError::Offline) };
         match asked {
             Ok(b) => {
-                if let Some(dir) = file.parent()
-                    && tokio::fs::create_dir_all(dir).await.is_ok()
-                    && atlas_storage::private_file(&file).is_ok()
-                {
-                    let _ = tokio::fs::write(&file, &b).await;
+                let piece = b.clone();
+                // A piece that cannot be stored is still shown.
+                if let Err(e) = self.blocking(move |atlas| atlas.store_tile(&file, &piece, now)).await {
+                    tracing::warn!("a piece of the map was not stored: {e}");
                 }
                 show(b)
             }
@@ -175,8 +178,34 @@ impl Atlas {
         }
     }
 
-    /// Keeps the stored pieces within their size, and pictures of earlier days no longer than needed.
+    /// Writes a piece whole or not at all, and makes room first if that is needed.
+    fn store_tile(&self, file: &Path, piece: &[u8], now: Timestamp) -> Result<()> {
+        let failed = |e: std::io::Error| AtlasError::Internal(format!("{}: {e}", file.display()));
+        let size = (piece.len() as u64).max(LEAST);
+        let mut stored = self.0.tiles.stored.lock().expect("tile lock");
+        let known = match *stored {
+            Some(n) if n + size <= MAX_STORED => n,
+            _ => self.make_room(now, MAX_STORED - MAX_STORED / 5),
+        };
+        std::fs::create_dir_all(file.parent().unwrap_or(file)).map_err(failed)?;
+        let part = file.with_extension("part");
+        let written =
+            atlas_storage::private_file(&part).and_then(|()| std::fs::write(&part, piece)).and_then(|()| std::fs::rename(&part, file));
+        *stored = Some(known + size);
+        written.map_err(|e| {
+            let _ = std::fs::remove_file(&part);
+            failed(e)
+        })
+    }
+
     pub(crate) fn trim_tiles(&self, now: Timestamp) {
+        let mut stored = self.0.tiles.stored.lock().expect("tile lock");
+        *stored = Some(self.make_room(now, MAX_STORED));
+    }
+
+    /// Removes the oldest pieces until all together have at most `target` bytes, and pictures of
+    /// earlier days that nobody asks for any more. Returns what is left.
+    fn make_room(&self, now: Timestamp, target: u64) -> u64 {
         let root = self.0.data_dir.join("tiles");
         let mut files = Vec::new();
         collect(&root, &mut files);
@@ -188,13 +217,14 @@ impl Atlas {
         let mut size: u64 = files.iter().map(|f| f.2).sum();
         files.sort_by_key(|f| f.1);
         for (path, _, bytes) in files {
-            if size <= MAX_STORED {
+            if size <= target {
                 break;
             }
             if std::fs::remove_file(path).is_ok() {
                 size -= bytes;
             }
         }
+        size
     }
 }
 
@@ -205,7 +235,32 @@ fn collect(dir: &Path, out: &mut Vec<(PathBuf, Timestamp, u64)>) {
             collect(&e.path(), out);
             let _ = std::fs::remove_dir(e.path()); // Works only if nothing is left in it.
         } else if let Ok(t) = m.modified() {
-            out.push((e.path(), t.into(), m.len()));
+            out.push((e.path(), t.into(), m.len().max(LEAST)));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{MemorySecrets, Options};
+    use std::sync::Arc;
+
+    #[test]
+    fn room_is_made_by_taking_the_oldest_pieces() {
+        let dir = tempfile::tempdir().unwrap();
+        let options = Options { connectors: vec![], secrets: Arc::new(MemorySecrets::default()), ..Options::new(dir.path()) };
+        let atlas = Atlas::open(options).unwrap();
+        let now = Timestamp::from(std::time::SystemTime::now());
+        let file = |n: u32| dir.path().join(format!("tiles/streets/9/1/{n}.pbf"));
+        for n in 0..4 {
+            atlas.store_tile(&file(n), if n == 3 { b"" } else { b"x" }, now).unwrap();
+            let age = std::time::Duration::from_secs(u64::from(100 - n));
+            std::fs::File::options().append(true).open(file(n)).unwrap().set_modified(std::time::SystemTime::now() - age).unwrap();
+        }
+        assert_eq!(*atlas.0.tiles.stored.lock().unwrap(), Some(4 * LEAST), "an empty piece counts as well");
+        assert_eq!(atlas.make_room(now, 2 * LEAST), 2 * LEAST);
+        assert_eq!([0, 1, 2, 3].map(|n| file(n).exists()), [false, false, true, true]);
+        assert!(!file(2).with_extension("part").exists());
     }
 }

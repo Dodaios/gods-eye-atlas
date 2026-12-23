@@ -128,7 +128,8 @@ export function useLook(ids: string[], bounds: Frame | undefined): Record<string
       if (!current) return;
       const state = report?.state ?? "failed";
       setStates((old) => (old[id] === state ? old : { ...old, [id]: state }));
-      if (state === "updated") {
+      // Somebody else may have asked first, or this page while the map was moving.
+      if (state === "updated" || state === "fresh") {
         queryClient.invalidateQueries({ queryKey: ["layer", id] });
         queryClient.invalidateQueries({ queryKey: ["layers"] });
       }

@@ -73,6 +73,15 @@ the shortest one. `examples/standalone-connector` shows how to use a connector a
 cargo run -p standalone-connector
 ```
 
+The descriptor also decides how the source behaves on the map and in the database:
+
+| Field | Meaning |
+|---|---|
+| `layers[].zoom` | From which zoom the layer is shown (`from`), which values matter from afar (`min_value`, pairs of zoom and value), and which layer replaces it from closer by (`replaced_by`). Add a row to [ZOOM.md](ZOOM.md); a test compares |
+| `keeps` | `Versions` for values that are corrected and worth comparing, `Latest` for thousands of stations, `Nothing` for what moves: then the batch has `moving` instead of `records`, and nothing reaches the database |
+| `on_demand` | For providers that answer only for a small area: size of a cell, how long an answer counts, and how many questions a day. Then `fetch_area` is called instead of `fetch`, only while somebody looks |
+| `lifecycle` | `RequiresReview` keeps the source off until a person has read the conditions, which the page shows from `license` and `known_limitations` |
+
 Rules that reviews look for:
 
 - A damaged answer is an error, never an empty result. One bad entry is reported in `rejected`, the others
@@ -80,4 +89,4 @@ Rules that reviews look for:
 - Zero, missing and "not published" are three different things.
 - Times are converted to UTC; tests cover the change of the clocks and midnight.
 - Tests use a small real excerpt with its source, and need no network.
-- Nothing about individual people.
+- Nothing about individual people, and nothing that leads to them, such as registrations or exact positions of homes.

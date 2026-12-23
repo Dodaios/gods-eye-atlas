@@ -97,6 +97,9 @@ async fn catalog(Query(q): Query<HashMap<String, String>>, headers: axum::http::
 
 /// Where the invented aircraft number `i` is now: they fly around the Earth at one speed.
 fn flight(p: &Provider, i: usize) -> (f64, f64, f64) {
+    if i == 0 {
+        return (7.1, 50.9, 0.0); // A helicopter that stands in the air near Kaub, where the exact report is looked at.
+    }
     let mut dice = Dice(1000 + i as u64);
     let hours = (p.clock.now() - p.start).num_seconds() as f64 / 3600.0;
     let (lon, lat, east) = (dice.roll() * 360.0, -40.0 + dice.roll() * 105.0, dice.roll() > 0.5);

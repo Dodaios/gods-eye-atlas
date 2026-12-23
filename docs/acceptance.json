@@ -318,7 +318,7 @@
   {
    "id": "DONE-35",
    "requirement": "No serious defect is known",
-   "actual": "The reviewer knows no defect of high or medium severity any more; the low ones are listed in STATUS.md",
+   "actual": "All findings of high or medium severity are repaired; the low ones that remain are listed in STATUS.md",
    "method": "Independent review in five rounds",
    "status": "PASS",
    "evidence": "SECURITY.md",
@@ -363,11 +363,11 @@
   {
    "id": "DONE-40",
    "requirement": "An independent review took place",
-   "actual": "Another AI agent with its own tests, five rounds: 22, 16, 9 and 1 findings, then PASS",
+   "actual": "Another AI agent with its own tests, five rounds: 22, 16, 9 and 1 findings, then PASS. For the additions of 23 December one round with 10 findings, all repaired",
    "method": "Review",
    "status": "PASS",
    "evidence": "SECURITY.md",
-   "remaining_risk": "Not a person, not a security company"
+   "remaining_risk": "Not a person, not a security company; the last repairs were not reviewed again"
   },
   {
    "id": "DONE-41",
@@ -696,7 +696,7 @@
   {
    "id": "NEAR-05",
    "requirement": "Nobody can be followed",
-   "actual": "No name, no trail, no history, no search, no board, no export, no tool; nothing in the files of the installation",
+   "actual": "No name, no trail, no history, no search, no board, no export, no tool, no key of a program; the number behind a mark changes every hour; nothing in the files of the installation",
    "method": "Test that searches all files; browser test",
    "status": "PASS",
    "evidence": "crates/core/tests/near.rs",

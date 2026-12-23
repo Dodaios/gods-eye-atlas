@@ -307,6 +307,9 @@ impl Atlas {
         let changes = match outcome {
             FetchOutcome::NotModified => {
                 report.not_modified = true;
+                if d.keeps == Keeps::Latest {
+                    self.0.db.confirm(&d.id, now)?;
+                }
                 vec![]
             }
             FetchOutcome::Updated(batch) => {
@@ -375,7 +378,7 @@ impl Atlas {
             }
             Keeps::Nothing => Default::default(),
         };
-        let moving = if d.keeps == Keeps::Nothing { self.0.sky.put(d, part, batch.moving, now) } else { 0 };
+        let moving = if d.keeps == Keeps::Nothing { self.0.sky.put(d, part, batch.moving, now)? } else { 0 };
         report.series_points = self.0.db.ingest_series(&batch.series, now)?;
         self.0.db.put_grids(&batch.grids)?;
         let count = |k: ChangeKind| ingest.changes.iter().filter(|c| c.kind == k).count();

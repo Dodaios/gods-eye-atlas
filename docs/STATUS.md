@@ -47,12 +47,12 @@ tried, **BLOCKED** something outside prevents it, **FAIL** does not work.
 | DONE-32 | Tested as a desktop app on supported systems | Linux only | **NOT_TESTED** | Windows and macOS packages are prepared and were never built |
 | DONE-33 | Performance is measured | See PERFORMANCE.md | **PASS** | No graphics card |
 | DONE-34 | Failures are tested | Provider down, damaged answers, restart, full disk (by accident, the real installation survived) | **PASS** | – |
-| DONE-35 | No serious defect is known | The reviewer knows no defect of high or medium severity any more; the low ones are listed in STATUS.md | **PASS** | – |
+| DONE-35 | No serious defect is known | All findings of high or medium severity are repaired; the low ones that remain are listed in STATUS.md | **PASS** | – |
 | DONE-36 | Licences of dependencies are documented | 653 packages named with their texts | **PASS** | – |
 | DONE-37 | Nothing has to be paid | No paid service is needed or used | **PASS** | – |
 | DONE-38 | Installation instructions are verified | The commands of the README on a fresh copy from GitHub: after 25 seconds all seven built-in sources had delivered | **PASS** | On a computer that already had Rust, Node and pnpm |
 | DONE-39 | Ready for contributors | Guides, templates, rules for agents | **PASS** | – |
-| DONE-40 | An independent review took place | Another AI agent with its own tests, five rounds: 22, 16, 9 and 1 findings, then PASS | **PASS** | Not a person, not a security company |
+| DONE-40 | An independent review took place | Another AI agent with its own tests, five rounds: 22, 16, 9 and 1 findings, then PASS. For the additions of 23 December one round with 10 findings, all repaired | **PASS** | Not a person, not a security company; the last repairs were not reviewed again |
 | DONE-41 | Limits are documented | STATUS.md | **PASS** | – |
 | USE-01 | Global overview | 553 real earthquakes of 7 days, weather, 74 NASA events, water levels, airport | **PASS** | – |
 | USE-02 | Status of a flight by number and date | Published status, provider and limits | **PASS** | Oslo only |
@@ -89,7 +89,7 @@ tried, **BLOCKED** something outside prevents it, **FAIL** does not work.
 | NEAR-02 | The closer one looks, the more there is, with a list of it | A layer has a distance from which it is shown and values that matter from afar; the list is on the map and in ZOOM.md | **PASS** | – |
 | NEAR-03 | All aircraft in the air, worldwide | Built after the description of OpenSky; shown with invented data | **SIMULATED** | OpenSky refuses the data centre this was built in, so it has to be tried from an ordinary connection. Its terms ask for a licence for live products |
 | NEAR-04 | Aircraft around a place with their flight number | 266 real aircraft around New York on 22 December 2026 | **PASS** | 500 questions a day for each internet address, shared by everybody behind it |
-| NEAR-05 | Nobody can be followed | No name, no trail, no history, no search, no board, no export, no tool; nothing in the files of the installation | **PASS** | Where a provider does not mark military and private aircraft they are shown, without a name |
+| NEAR-05 | Nobody can be followed | No name, no trail, no history, no search, no board, no export, no tool, no key of a program; the number behind a mark changes every hour; nothing in the files of the installation | **PASS** | Where a provider does not mark military and private aircraft they are shown, without a name |
 | NEAR-06 | Official cameras in New York and elsewhere | New York 973, California 3,454, Finland 811, London 800, Singapore 8; a real picture of 7 Av at 42 St opened from the map | **PASS** | New York and London are off until somebody has read the conditions. One picture for each source was opened |
 | NEAR-07 | Pictures of cameras are stored nowhere | Passed on, kept 15 seconds in memory, `no-store` | **PASS** | – |
 | NEAR-08 | Streets down to the house, also offline once seen | Pieces come through the own server and stay for 30 days; without the internet the outlines remain | **PASS** | – |

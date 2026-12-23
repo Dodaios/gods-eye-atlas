@@ -83,66 +83,83 @@ impl Atlas {
         let d = self.visible_sources(viewer).into_iter().find(|d| d.layers.iter().any(|l| l.id == layer_id));
         let d = d.ok_or_else(|| AtlasError::NotFound(format!("layer {layer_id}")))?;
         let Some(rule) = d.on_demand else { return Ok(LookReport { state: LookState::NotNeeded, again_in_secs: 3600 }) };
-        let answer = |state, again_in_secs| Ok(LookReport { state, again_in_secs });
-        let entry = self.entry(&d.id)?;
-        let mut state = LookState::Fresh;
-        for (x, y) in cells(view, rule.cell_deg, d.keeps == Keeps::Nothing) {
-            // Everybody else who looks at the same place waits here and then finds it answered.
-            let _turn = entry.busy.lock().await;
-            let now = self.now();
-            let key = (d.id.clone(), x, y);
-            let last = self.0.looks.0.lock().expect("look lock").get(&key).copied();
-            if last.is_some_and(|t| (now - t).num_seconds() < rule.keep_secs as i64) {
-                continue;
-            }
-            if self.0.network.is_offline() {
-                return answer(LookState::Offline, 60);
-            }
-            let h = self.health(&d.id)?;
-            if !h.enabled {
-                return answer(LookState::Paused, 600);
-            }
-            if let Some(until) = h.suspended_until.filter(|t| *t > now) {
-                return answer(LookState::Paused, (until - now).num_seconds().max(1) as u64);
-            }
-            if !self.may_ask_once_more(&d.id, rule.per_day, now)? {
-                return answer(LookState::LimitReached, 3600);
-            }
-            // Noted before asking: a cell that fails is not asked for again at once either.
-            self.0.looks.0.lock().expect("look lock").insert(key, now);
-            let west = x as f64 * rule.cell_deg - 180.0;
-            let south = y as f64 * rule.cell_deg - 90.0;
-            let area = BBox { west, south, east: (west + rule.cell_deg).min(180.0), north: (south + rule.cell_deg).min(90.0) };
-            let result = match self.fetcher(&entry) {
-                Err(e) => Err(e),
-                Ok(http) => {
-                    let ctx = FetchContext { http, now };
-                    tokio::time::timeout(TIME_LIMIT, entry.connector.fetch_area(&ctx, area)).await.unwrap_or(Err(ConnectorError::Timeout))
-                }
-            };
-            let asked = d.clone();
-            let failed = result.is_err();
-            let stored = self.blocking(move |a| a.accept_area(&asked, &format!("{x}/{y}"), result, now)).await;
-            if failed {
-                let pause = self.health(&d.id)?.suspended_until.map_or(60, |t| (t - now).num_seconds().max(1) as u64);
-                return answer(LookState::Failed, pause);
-            }
-            stored?;
-            state = LookState::Updated;
+        if d.keeps == Keeps::Nothing {
+            crate::sky::only_people(viewer)?;
         }
-        answer(state, rule.keep_secs)
+        let mut state = LookState::Fresh;
+        for cell in cells(view, rule.cell_deg, d.keeps == Keeps::Nothing) {
+            // On its own, so that an answer that is on its way still arrives when this page is closed.
+            let (atlas, d) = (self.clone(), d.clone());
+            let asked = tokio::spawn(async move { atlas.ask_about(&d, rule, cell).await });
+            match asked.await.map_err(|e| AtlasError::Internal(format!("asking a provider: {e}")))?? {
+                None => {}
+                Some(LookReport { state: LookState::Updated, .. }) => state = LookState::Updated,
+                Some(stopped) => return Ok(stopped),
+            }
+        }
+        Ok(LookReport { state, again_in_secs: rule.keep_secs })
     }
 
-    fn may_ask_once_more(&self, source_id: &str, per_day: u32, now: Timestamp) -> Result<bool> {
+    /// One cell. `None` if what is there is new enough.
+    async fn ask_about(&self, d: &SourceDescriptor, rule: OnDemand, (x, y): (i64, i64)) -> Result<Option<LookReport>> {
+        let stop = |state, again_in_secs| Ok(Some(LookReport { state, again_in_secs }));
+        let entry = self.entry(&d.id)?;
+        // Everybody else who looks at the same place waits here and then finds it answered.
+        let _turn = entry.busy.lock().await;
+        let now = self.now();
+        let key = (d.id.clone(), x, y);
+        let last = self.0.looks.0.lock().expect("look lock").get(&key).copied();
+        if last.is_some_and(|t| (now - t).num_seconds() < rule.keep_secs as i64) {
+            return Ok(None);
+        }
+        if self.0.network.is_offline() {
+            return stop(LookState::Offline, 60);
+        }
+        let h = self.health(&d.id)?;
+        if !h.enabled {
+            return stop(LookState::Paused, 600);
+        }
+        if let Some(until) = h.suspended_until.filter(|t| *t > now) {
+            return stop(LookState::Paused, (until - now).num_seconds().max(1) as u64);
+        }
+        if self.asked_today(&d.id, 0, now)? >= rule.per_day {
+            return stop(LookState::LimitReached, 3600);
+        }
+        let west = x as f64 * rule.cell_deg - 180.0;
+        let south = y as f64 * rule.cell_deg - 90.0;
+        let area = BBox { west, south, east: (west + rule.cell_deg).min(180.0), north: (south + rule.cell_deg).min(90.0) };
+        let http = self.fetcher(&entry).map_err(|e| AtlasError::Unavailable(e.to_string()))?;
+        let before = http.usage().snapshot().requests;
+        let ctx = FetchContext { http: http.clone(), now };
+        let result = tokio::time::timeout(TIME_LIMIT, entry.connector.fetch_area(&ctx, area)).await.unwrap_or(Err(ConnectorError::Timeout));
+        // What counts for the provider is every request, also those that were repeated.
+        let sent = (http.usage().snapshot().requests - before).max(1) as u32;
+        self.asked_today(&d.id, sent, now)?;
+        let failed = result.is_err();
+        let source = d.clone();
+        let stored = self.blocking(move |a| a.accept_area(&source, &format!("{x}/{y}"), result, now)).await;
+        if failed {
+            // Not noted as answered. The pause after repeated failures keeps this from going on forever.
+            let pause = self.health(&d.id)?.suspended_until.map_or(60, |t| (t - now).num_seconds().max(1) as u64);
+            return stop(LookState::Failed, pause);
+        }
+        stored?;
+        let mut looks = self.0.looks.0.lock().expect("look lock");
+        looks.retain(|_, t| now - *t < Duration::days(1));
+        looks.insert(key, now);
+        stop(LookState::Updated, rule.keep_secs)
+    }
+
+    /// Adds to the requests of today and says how many there are now.
+    fn asked_today(&self, source_id: &str, more: u32, now: Timestamp) -> Result<u32> {
         let key = format!("asked/{source_id}");
         let day = now.format("%Y-%m-%d").to_string();
         let mut a = self.0.db.setting::<Asked>(&key)?.filter(|a| a.day == day).unwrap_or(Asked { day, n: 0 });
-        if a.n >= per_day {
-            return Ok(false);
+        if more > 0 {
+            a.n = a.n.saturating_add(more);
+            self.0.db.set_setting(&key, &a)?;
         }
-        a.n += 1;
-        self.0.db.set_setting(&key, &a)?;
-        Ok(true)
+        Ok(a.n)
     }
 
     fn accept_area(

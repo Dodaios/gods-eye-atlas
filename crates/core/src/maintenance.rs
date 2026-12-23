@@ -40,7 +40,11 @@ impl Atlas {
             // A station that nobody has heard of for a day is not there any more.
             let d = e.connector.descriptor();
             let silent = Duration::seconds(d.freshness.stale_after_secs.max(86_400) as i64);
-            removed += self.0.db.forget(&d.id, None, Some(now - silent))?;
+            // Counted from the last answer of the provider: while it is down or the network is off,
+            // nobody can say which station is gone, and what is stored stays.
+            if let Some(heard) = self.health(&d.id)?.last_success {
+                removed += self.0.db.forget(&d.id, None, Some(heard - silent))?;
+            }
         }
         self.trim_tiles(now);
         self.0.db.trim_activity(now - Duration::days(JOURNAL_DAYS))?;

@@ -59,7 +59,8 @@ lists of unsecured cameras.
 - Military aircraft, and those whose owners asked an authority not to be shown, are left out where the provider
   marks them. The worldwide source marks none, so nothing has a name there.
 - The latest position is held in memory only. There is no trail, no history, no search, no card on a board and no
-  export, and no tool of a model or an assistant can read it. The numbers change with every start.
+  export. No tool, no model and no program with a key can read it; it is there for people who look at the map. The
+  number behind a mark changes every hour and is another one in each source.
 
 **Cameras** are those that road authorities publish themselves:
 
@@ -71,6 +72,8 @@ lists of unsecured cameras.
 
 An independent review of the code on 22 December 2026 found 22 problems. Further rounds looked at the
 repairs and at new code and found 16, 9 and 1 more; the fifth found none of high or medium severity. `crates/api/tests/rights.rs`, `crates/core/tests/review.rs` and
-`crates/storage/tests/storage.rs` repeat its attacks. The reviewer was another AI agent, not a security
+`crates/storage/tests/storage.rs` repeat its attacks. When aircraft, cameras and streets were added, another review on 23 December 2026 found 10
+problems, one of them of high severity (data of large networks could have been lost after a day). All are repaired, and
+`crates/core/tests/near.rs` repeats them; this repair was not reviewed again. The reviewer was another AI agent, not a security
 company. CI checks licences and known flaws of all dependencies. What is open is in
 [docs/STATUS.md](docs/STATUS.md).

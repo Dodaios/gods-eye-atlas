@@ -67,6 +67,11 @@ impl Viewer {
         self.on_behalf_of.iter().copied().chain([self.audience])
     }
 
+    /// Somebody who looks at the page, and not a program, a model or a file.
+    pub(crate) fn is_person(&self) -> bool {
+        self.audiences().all(|a| matches!(a, Audience::Operator | Audience::Member))
+    }
+
     pub fn permits(&self, p: &DataPolicy) -> Result<(), Denied> {
         self.audiences().try_for_each(|a| p.permits(a))
     }
@@ -366,9 +371,6 @@ impl Atlas {
     }
 
     pub fn record(&self, viewer: &Viewer, id: &str) -> Result<RecordView> {
-        if let Some(moving) = self.moving_record(viewer, id) {
-            return moving;
-        }
         let hit = self.0.db.record(id)?;
         self.check(viewer, &hit.record.source_id)?;
         self.view(viewer, hit)
@@ -412,7 +414,7 @@ impl Atlas {
         let d = d.ok_or_else(|| AtlasError::NotFound(format!("layer {layer_id}")))?;
         let spec = d.layers.iter().find(|l| l.id == layer_id).cloned().expect("found above");
         if d.keeps == Keeps::Nothing {
-            return self.moving_layer(&d, &spec, q);
+            return self.moving_layer(viewer, &d, &spec, q);
         }
         let at = q.at.unwrap_or_else(|| self.now());
         let window = q.window_hours.or(spec.window_hours);

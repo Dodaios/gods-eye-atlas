@@ -284,3 +284,21 @@ export function syncLayers(
     }
   }
 }
+
+/** What of a coarse report lies outside the area of an exact one about the same things. */
+export function without(coarse: DataFeature[], exact: DataFeature[]): DataFeature[] {
+  const at = (f: DataFeature) => (f.geometry.type === "Point" ? (f.geometry.coordinates as [number, number]) : undefined);
+  const [first, ...more] = exact.map(at).filter((p) => p !== undefined);
+  if (!first) return coarse;
+  const box = [...first, ...first] as [number, number, number, number];
+  for (const [x, y] of more) {
+    box[0] = Math.min(box[0], x);
+    box[1] = Math.min(box[1], y);
+    box[2] = Math.max(box[2], x);
+    box[3] = Math.max(box[3], y);
+  }
+  return coarse.filter((f) => {
+    const p = at(f);
+    return !p || p[0] < box[0] || p[0] > box[2] || p[1] < box[1] || p[1] > box[3];
+  });
+}

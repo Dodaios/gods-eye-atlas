@@ -5,7 +5,7 @@ import { useGrid, useGrids, useLayerData, useLayers, useLook, useMeta, useSource
 import type { LayerQuery } from "../data/reader";
 import type { LayerView } from "../data/schema";
 import { useText } from "../i18n";
-import type { DataFeature } from "../map/dataLayers";
+import { type DataFeature, without } from "../map/dataLayers";
 import { type Focus, focusOf } from "../map/frame";
 import { isByPlace, isNear, STREETS_FROM, smallest, stepOf as zoomStep } from "../map/levels";
 import { type Bounds, DetailPanel, inside } from "../panels/Details";
@@ -57,11 +57,13 @@ export function MapWorkspace({ extra }: { extra?: ReactNode }) {
   );
   const everything = useLayerData(shown, query, focus);
   const loaded = useMemo(() => {
-    const speaks = new Set(everything.filter((l) => l.data?.features.length).map((l) => l.view.id));
-    // The coarser report about the same things gives way to the closer one.
-    return everything.map((l) =>
-      l.view.zoom?.replaced_by && speaks.has(l.view.zoom.replaced_by) ? { ...l, data: undefined } : l,
-    );
+    // The coarser report about the same things gives way to the closer one, where that one speaks.
+    return everything.map((l) => {
+      const closer = everything.find((o) => o.view.id === l.view.zoom?.replaced_by)?.data?.features as DataFeature[] | undefined;
+      if (!closer?.length || !l.data) return l;
+      const features = without(l.data.features as DataFeature[], closer);
+      return { ...l, data: { ...l.data, features, total: features.length }, total: features.length };
+    });
   }, [everything]);
   const asked = shown.filter((v) => v.on_demand && !at && isNear(v, zoom)).map((v) => v.id);
   const looks = useLook(asked, bounds);

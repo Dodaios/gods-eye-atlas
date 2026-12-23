@@ -18,7 +18,12 @@ export function Camera({ record }: { record: RecordView }) {
   const [shot, setShot] = useState(() => Date.now());
   const [state, setState] = useState<"wait" | "there" | "failed">("wait");
   useEffect(() => {
-    const timer = setInterval(() => !document.hidden && setShot(Date.now()), every * 1000);
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      // Many cameras fail for a moment only.
+      setState((s) => (s === "failed" ? "wait" : s));
+      setShot(Date.now());
+    }, every * 1000);
     return () => clearInterval(timer);
   }, [every]);
   const address = reader.preview(record, view);

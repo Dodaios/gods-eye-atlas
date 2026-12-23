@@ -220,6 +220,11 @@ impl Db {
         self.ingest_records(&gone, now)
     }
 
+    /// Notes that a provider has confirmed everything of a source without sending it again.
+    pub fn confirm(&self, source_id: &str, now: Timestamp) -> Result<usize> {
+        Ok(self.write().execute("UPDATE records SET verified_at = ?2 WHERE source_id = ?1", rusqlite::params![source_id, ms(now)])?)
+    }
+
     /// Permanently removes everything of a source that a complete new list no longer has, or that
     /// nothing has confirmed since `since`. For sources of which only the newest state is kept.
     pub fn forget(&self, source_id: &str, listed: Option<&HashSet<&str>>, since: Option<Timestamp>) -> Result<usize> {

@@ -214,7 +214,7 @@ impl Atlas {
             sources: RwLock::default(),
             journal: broadcast::channel(1024).0,
             tools: tools::Registry::new(),
-            sky: sky::Sky::new()?,
+            sky: sky::Sky::new(),
             looks: Default::default(),
             pictures: Default::default(),
             tiles: tiles::Tiles::new(options.map_servers),

@@ -39,6 +39,7 @@ struct Local {
     descriptor: SourceDescriptor,
     asked: Arc<AtomicU32>,
     fails: bool,
+    takes: std::time::Duration,
 }
 
 #[async_trait]
@@ -49,6 +50,7 @@ impl Connector for Local {
 
     async fn fetch_area(&self, ctx: &FetchContext, area: BBox) -> Result<FetchOutcome, ConnectorError> {
         self.asked.fetch_add(1, Ordering::SeqCst);
+        tokio::time::sleep(self.takes).await;
         if self.fails {
             return Err(ConnectorError::Timeout);
         }
@@ -66,7 +68,10 @@ impl Connector for Local {
 
 fn local(id: &str, keeps: Keeps, rule: OnDemand, fails: bool) -> (Arc<dyn Connector>, Arc<AtomicU32>) {
     let asked = Arc::new(AtomicU32::new(0));
-    (Arc::new(Local { descriptor: keeping(id, "aircraft", keeps, Some(rule)), asked: asked.clone(), fails }), asked)
+    (
+        Arc::new(Local { descriptor: keeping(id, "aircraft", keeps, Some(rule)), asked: asked.clone(), fails, takes: Default::default() }),
+        asked,
+    )
 }
 
 fn features(l: &Lab, layer: &str, q: LayerQuery) -> LayerData {
@@ -85,8 +90,9 @@ async fn what_moves_is_shown_and_leaves_no_trace() {
     assert_eq!((first.total, first.note, first.features[0]["properties"]["heading"].as_f64()), (1, LayerNote::Data, Some(90.0)));
     let id = first.features[0]["properties"]["id"].as_str().unwrap().to_owned();
     assert!(!id.contains("abc123"), "the address of an aircraft is not told");
-    let r = l.atlas.record(&Viewer::OPERATOR, &id).unwrap();
+    let r = l.atlas.moving_record(&Viewer::OPERATOR, &id).unwrap().unwrap();
     assert_eq!((r.record.kind.as_str(), r.record.value), ("aircraft", Some(9000.0)));
+    assert!(l.atlas.record(&Viewer::OPERATOR, &id).is_err(), "what tools and boards read does not know it");
 
     l.clock.advance(Duration::minutes(12));
     l.atlas.tick().await;
@@ -337,4 +343,174 @@ fn the_list_of_what_is_visible_from_where_is_complete() {
     }
     let rows = list.split("| Layer | From |").nth(1).unwrap().lines().filter(|r| r.starts_with("| ") && !r.starts_with("|---")).count();
     assert_eq!(rows, layers.len(), "one row for every layer and none too many");
+}
+
+// What an independent review found on 23 December 2026.
+
+fn entry(id: &str, key: &str, kind: &str, now: Timestamp) -> Record {
+    Record { geometry: Some(Geometry::Point([10.0, 50.0])), value: Some(1.0), ..Record::new(id, key, kind, key, now, now) }
+}
+
+fn how_many(l: &Lab) -> u64 {
+    l.atlas.count(&Viewer::OPERATOR, &RecordFilter::default()).unwrap()
+}
+
+#[tokio::test]
+async fn what_the_provider_calls_unchanged_is_not_forgotten() {
+    let mut first = true;
+    let list = fake(keeping("cams", kinds::CAMERA, Keeps::Latest, None), move |now| {
+        if !std::mem::take(&mut first) {
+            return Ok(FetchOutcome::NotModified);
+        }
+        let records = vec![entry("cams", "a", kinds::CAMERA, now)];
+        Ok(FetchOutcome::Updated(Batch { records, complete: true, data_timestamp: Some(now), ..Default::default() }))
+    });
+    let l = lab(vec![list]);
+    l.atlas.tick().await;
+    for _ in 0..30 {
+        l.clock.advance(Duration::minutes(61));
+        l.atlas.tick().await;
+    }
+    assert_eq!(how_many(&l), 1);
+}
+
+#[tokio::test]
+async fn nothing_is_forgotten_while_nobody_can_be_asked() {
+    let net = fake(keeping("net", "air_quality", Keeps::Latest, None), |now| {
+        let records = if now == start() {
+            vec![entry("net", "a", "air_quality", now), entry("net", "b", "air_quality", now)]
+        } else {
+            vec![entry("net", "a", "air_quality", now)]
+        };
+        Ok(FetchOutcome::Updated(Batch { records, data_timestamp: Some(now), ..Default::default() }))
+    });
+    let l = lab(vec![net]);
+    l.atlas.tick().await;
+    l.atlas.set_offline(true, "ada").unwrap();
+    l.clock.advance(Duration::days(3));
+    l.atlas.tick().await;
+    assert_eq!(how_many(&l), 2, "stored data keep working without the internet");
+    l.atlas.set_offline(false, "ada").unwrap();
+    for _ in 0..3 {
+        l.clock.advance(Duration::minutes(61));
+        l.atlas.tick().await;
+    }
+    assert_eq!(how_many(&l), 1, "the station that has been silent since is gone");
+}
+
+#[tokio::test]
+async fn a_number_does_not_lead_from_one_source_or_hour_to_another() {
+    let sky = |id: &str| {
+        fake(keeping(id, "aircraft", Keeps::Nothing, None), |now| {
+            Ok(FetchOutcome::Updated(Batch { moving: vec![plane("abc123", 1.0, now)], ..Default::default() }))
+        })
+    };
+    let l = lab(vec![sky("near"), sky("world")]);
+    let number = |l: &Lab, layer: &str| {
+        let id = features(l, layer, LayerQuery::default()).features[0]["properties"]["id"].as_str().unwrap().to_owned();
+        id.split_once(':').unwrap().1.to_owned()
+    };
+    l.atlas.tick().await;
+    let (near, world) = (number(&l, "near-layer"), number(&l, "world-layer"));
+    assert_ne!(near, world);
+    l.clock.advance(Duration::minutes(61));
+    l.atlas.tick().await;
+    assert_ne!(near, number(&l, "near-layer"));
+    let robot = Viewer::new(Audience::ApiClient);
+    assert!(l.atlas.layer_data(&robot, "near-layer", &LayerQuery::default()).is_err(), "a program could write down what it sees");
+    assert!(l.atlas.moving_record(&robot, &format!("near:{}", number(&l, "near-layer"))).unwrap().is_err());
+}
+
+const RIVER: OnDemand = OnDemand { cell_deg: 1.0, keep_secs: 1800, per_day: 100 };
+const HARBOUR: BBox = BBox { west: -74.3, south: 40.5, east: -74.1, north: 40.9 };
+
+#[tokio::test]
+async fn an_answer_arrives_although_the_page_is_closed() {
+    let asked = Arc::new(AtomicU32::new(0));
+    let slow = Local {
+        descriptor: keeping("g", "water_level", Keeps::Latest, Some(RIVER)),
+        asked: asked.clone(),
+        fails: false,
+        takes: std::time::Duration::from_millis(200),
+    };
+    let l = lab(vec![Arc::new(slow)]);
+    let look = async || l.atlas.look_at(&Viewer::OPERATOR, "g-layer", HARBOUR).await.unwrap().state;
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(30), look()).await.is_err());
+    assert_eq!((look().await, how_many(&l), asked.load(Ordering::SeqCst)), (LookState::Fresh, 1, 1));
+}
+
+#[tokio::test]
+async fn a_failed_question_is_asked_again_and_every_request_counts() {
+    let server = MockServer::start().await;
+    let near = atlas_connector_aircraft::NearbyAircraft::with_base_url(&server.uri(), "127.0.0.1");
+    let l = lab(vec![Arc::new(near)]);
+    let sky = serde_json::json!({"now": start().timestamp_millis(), "ac": [{"hex": "3c6444", "flight": "DLH4AB  ", "t": "A320",
+        "alt_baro": 30000, "lat": 40.7, "lon": -74.0, "seen_pos": 0.1, "category": "A3"}]});
+    Mock::given(wiremock::matchers::any()).respond_with(ResponseTemplate::new(400)).up_to_n_times(1).mount(&server).await;
+    Mock::given(wiremock::matchers::any()).respond_with(ResponseTemplate::new(503)).up_to_n_times(2).mount(&server).await;
+    Mock::given(wiremock::matchers::any()).respond_with(ResponseTemplate::new(200).set_body_json(sky)).mount(&server).await;
+    let look = async || l.atlas.look_at(&Viewer::OPERATOR, "aircraft-nearby", HARBOUR).await.unwrap().state;
+    assert_eq!((look().await, look().await), (LookState::Failed, LookState::Updated), "a failure is no answer");
+    let counted: serde_json::Value = l.atlas.db().setting("asked/aircraft-nearby").unwrap().unwrap();
+    assert_eq!((server.received_requests().await.unwrap().len(), counted["n"].as_u64()), (4, Some(4)));
+}
+
+#[tokio::test]
+async fn many_people_at_a_camera_cost_one_request_and_a_refusal_is_respected() {
+    let server = MockServer::start().await;
+    let slow = ResponseTemplate::new(200).set_body_bytes(jpeg(1)).set_delay(std::time::Duration::from_millis(100));
+    Mock::given(path("/ok.jpg")).respond_with(slow).mount(&server).await;
+    Mock::given(wiremock::matchers::any()).respond_with(ResponseTemplate::new(429).insert_header("retry-after", "60")).mount(&server).await;
+    let mut d = keeping("cams", kinds::CAMERA, Keeps::Latest, None);
+    d.hosts = vec!["127.0.0.1".into()];
+    let uri = server.uri();
+    let cams = fake(d, move |now| {
+        let camera = |k: &str| entry("cams", k, kinds::CAMERA, now).with_attr("picture_url", format!("{uri}/{k}.jpg"));
+        records(vec![camera("ok"), camera("busy"), camera("other")], now)
+    });
+    let l = lab(vec![cams]);
+    l.atlas.tick().await;
+    let see = async |key: &str| l.atlas.preview_image(&Viewer::OPERATOR, &format!("cams:{key}"), 0).await.is_ok();
+    let sent = async || server.received_requests().await.unwrap().len();
+    assert_eq!((tokio::join!(see("ok"), see("ok"), see("ok")), sent().await), ((true, true, true), 1));
+    assert_eq!(
+        (see("busy").await, see("busy").await, see("other").await, sent().await),
+        (false, false, false, 2),
+        "a pause is meant for all of them"
+    );
+}
+
+#[tokio::test]
+async fn empty_pieces_of_the_map_do_not_pile_up() {
+    let dir = TempDir::new().unwrap();
+    let at = dir.path().join("tiles/satellite/2025-01-01/9/1");
+    std::fs::create_dir_all(&at).unwrap();
+    for i in 0..50 {
+        let f = std::fs::File::create(at.join(format!("{i}.jpg"))).unwrap();
+        f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(400 * 86_400)).unwrap();
+    }
+    let options = Options {
+        clock: SimClock::new(chrono_now()),
+        connectors: vec![],
+        secrets: Arc::new(MemorySecrets::default()),
+        load: calm(),
+        ..Options::new(dir.path())
+    };
+    let atlas = Atlas::open(options).unwrap();
+    atlas.apply_retention(atlas.now()).unwrap();
+    assert!(!at.exists() || std::fs::read_dir(&at).unwrap().next().is_none());
+}
+
+#[tokio::test]
+async fn a_source_that_was_switched_off_by_hand_stays_off() {
+    let l = lab(vec![]);
+    let manifest: serde_json::Value = serde_json::from_str(include_str!("../../../data/examples/nasa-eonet.manifest.json")).unwrap();
+    let i = l.atlas.save_integration(manifest, "ada").unwrap();
+    l.atlas.approve_integration("nasa-eonet", &i.digest, "ada").unwrap();
+    l.atlas.disable_integration("nasa-eonet", "ada").unwrap();
+    let Lab { dir, clock, atlas } = l;
+    drop(atlas);
+    let l = open(dir, clock, builtin_connectors());
+    let s = l.atlas.sources(&Viewer::OPERATOR).unwrap().into_iter().find(|s| s.descriptor.id == "nasa-eonet").unwrap();
+    assert!(!s.status.enabled && s.status.next_refresh.is_none());
 }

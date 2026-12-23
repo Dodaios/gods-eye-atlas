@@ -1,15 +1,42 @@
 use crate::{Atlas, AtlasError, RecordFilter, RecordView, Result, Viewer};
+use atlas_connector::ConnectorError;
 use atlas_connector_sentinel2::{ID as SENTINEL, Scene, WaterChange, water_change};
 use atlas_domain::*;
 use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 const MAX_PREVIEW_BYTES: usize = 5 * 1024 * 1024;
 /// Several people who look at the same camera see the same picture.
-const SAME_PICTURE: std::time::Duration = std::time::Duration::from_secs(15);
+const SAME_PICTURE: Duration = Duration::from_secs(15);
+/// Many failures last a moment only, but impatient clicks must not become requests.
+const SAME_FAILURE: Duration = Duration::from_secs(3);
+/// After a provider asked to slow down.
+const PAUSE: Duration = Duration::from_secs(120);
+const LONGEST_PAUSE: Duration = Duration::from_secs(86_400);
+
+/// What came, or why nothing did.
+type Shot = std::result::Result<Picture, String>;
 
 /// The last few pictures of cameras. They are never written to a disk.
 #[derive(Default)]
-pub(crate) struct Pictures(std::sync::Mutex<std::collections::VecDeque<(String, std::time::Instant, Picture)>>);
+pub(crate) struct Pictures {
+    /// By address.
+    last: Mutex<HashMap<String, (Instant, Shot)>>,
+    /// Whoever asks for the same picture at the same time waits for the first one.
+    turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Sources that asked for a pause.
+    paused: Mutex<HashMap<String, Instant>>,
+}
+
+impl Pictures {
+    fn known(&self, url: &str) -> Option<Shot> {
+        let mut last = self.last.lock().expect("picture lock");
+        last.retain(|_, (at, shot)| at.elapsed() < if shot.is_ok() { SAME_PICTURE } else { SAME_FAILURE });
+        last.get(url).map(|(_, p)| p.clone())
+    }
+}
 
 /// A picture from a provider, checked to be one.
 #[derive(Clone)]
@@ -40,30 +67,46 @@ impl Atlas {
             None => r.attributes.get("picture_url").filter(|_| view == 0),
         };
         let url = address.and_then(Value::as_str).ok_or_else(|| AtlasError::NotFound("this view of the camera".into()))?;
-        {
-            let mut last = self.0.pictures.0.lock().expect("picture lock");
-            last.retain(|(_, at, _)| at.elapsed() < SAME_PICTURE);
-            if let Some((.., p)) = last.iter().find(|(u, ..)| u == url) {
-                return Ok(p.clone());
+        let turn = self.0.pictures.turns.lock().expect("picture lock").entry(url.to_owned()).or_default().clone();
+        let _turn = turn.lock().await;
+        if let Some(known) = self.0.pictures.known(url) {
+            return known.map_err(AtlasError::Unavailable);
+        }
+        let result = self.fetch_picture(&r.source_id, url).await;
+        self.0.pictures.last.lock().expect("picture lock").insert(url.to_owned(), (Instant::now(), result.clone()));
+        self.0.pictures.turns.lock().expect("picture lock").remove(url);
+        // Forgotten in time also when nobody opens another camera.
+        let atlas = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(SAME_PICTURE).await;
+            atlas.0.pictures.known("");
+        });
+        result.map_err(AtlasError::Unavailable)
+    }
+
+    async fn fetch_picture(&self, source_id: &str, url: &str) -> Shot {
+        let text = |e: AtlasError| e.to_string();
+        let entry = self.entry(source_id).map_err(text)?;
+        if !self.health(source_id).map_err(text)?.enabled {
+            return Err("this source is switched off".into());
+        }
+        let paused = self.0.pictures.paused.lock().expect("picture lock").get(source_id).copied();
+        if paused.is_some_and(|until| until > Instant::now()) {
+            return Err("the provider asked for a pause".into());
+        }
+        let http = self.fetcher_for(entry.connector.as_ref()).map_err(|e| e.to_string())?;
+        let body = http.get(url).await.map_err(|e| {
+            if let ConnectorError::RateLimited { retry_after } = &e {
+                let pause = retry_after.unwrap_or(PAUSE).clamp(PAUSE, LONGEST_PAUSE);
+                self.0.pictures.paused.lock().expect("picture lock").insert(source_id.to_owned(), Instant::now() + pause);
             }
-        }
-        let entry = self.entry(&r.source_id)?;
-        if !self.health(&r.source_id)?.enabled {
-            return Err(AtlasError::Unavailable("this source is switched off".into()));
-        }
-        let http = self.fetcher_for(entry.connector.as_ref()).map_err(|e| AtlasError::Unavailable(e.to_string()))?;
-        let body = http.get(url).await.map_err(|e| AtlasError::Unavailable(format!("the camera does not answer: {e}")))?;
+            format!("the camera does not answer: {e}")
+        })?;
         if body.len() > MAX_PREVIEW_BYTES {
-            return Err(AtlasError::Unavailable("the picture is unusually large".into()));
+            return Err("the picture is unusually large".into());
         }
-        let media_type = image_type(&body).ok_or_else(|| AtlasError::Unavailable("the camera sent no picture".into()))?;
-        let picture = Picture { body, media_type, keep: false };
-        let mut last = self.0.pictures.0.lock().expect("picture lock");
-        if last.len() >= 20 {
-            last.pop_front();
-        }
-        last.push_back((url.to_owned(), std::time::Instant::now(), picture.clone()));
-        Ok(picture)
+        let media_type = image_type(&body).ok_or("the camera sent no picture")?;
+        Ok(Picture { body, media_type, keep: false })
     }
 
     async fn stored_preview(&self, r: &Record) -> Result<Picture> {
@@ -129,7 +172,8 @@ impl Atlas {
         let Some(newest) = scenes.next() else { return Ok(None) };
         let tile = newest.record.attributes.get("tile").cloned();
         let earlier = scenes.find(|r| {
-            r.record.attributes.get("tile") == tile.as_ref() && newest.record.event_time - r.record.event_time > Duration::hours(12)
+            r.record.attributes.get("tile") == tile.as_ref()
+                && newest.record.event_time - r.record.event_time > atlas_domain::Duration::hours(12)
         });
         Ok(earlier.map(|e| (e, newest)))
     }

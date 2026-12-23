@@ -29,7 +29,7 @@ test("the closer one looks, the more there is", async ({ page, lab }) => {
   await lookAt(page, KAUB, 7);
   // The coarse report about the whole Earth gives way to the exact one about this place.
   await expect(row(page, "Aircraft with flight numbers")).toContainText("13 entries");
-  await expect(row(page, "Aircraft in the air")).not.toContainText("entries");
+  await expect(row(page, "Aircraft in the air")).toContainText("1499 entries");
 });
 
 test("aircraft have the number of their flight and nothing that leads to people @engines", async ({ page, lab }) => {
@@ -78,8 +78,11 @@ test("a camera that is down says so and comes back", async ({ page, lab, watch }
   } finally {
     await lab.fault("camera", "none");
   }
-  await panel(page).getByRole("button", { name: "New picture" }).click();
-  await expect(panel(page).getByText(/Asked for at/)).toBeVisible();
+  // For three seconds a failure counts for every click, so that nobody floods a camera that is down.
+  await expect(async () => {
+    await panel(page).getByRole("button", { name: "New picture" }).click();
+    await expect(panel(page).getByText(/Asked for at/)).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
 });
 
 test("a source without a general permission waits for a decision", async ({ page, lab }) => {

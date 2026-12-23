@@ -57,6 +57,9 @@ impl Atlas {
         }
         // A source that somebody connected by hand may have become part of the program since.
         for i in stored.iter().filter(|i| self.entry(&i.id).is_ok_and(|e| e.manifest.is_none())) {
+            if i.state == IntegrationState::Disabled {
+                self.set_source_enabled(&i.id, false, "scheduler")?;
+            }
             self.0.db.delete_integration(&i.id)?;
             self.log_system("scheduler", "integration_built_in", &format!("{} is part of the program now", i.id));
         }

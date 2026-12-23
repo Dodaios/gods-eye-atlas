@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { LayerData, LayerView } from "../data/schema";
-import { split } from "./dataLayers";
+import { type DataFeature, split, without } from "./dataLayers";
 import { isByPlace, isNear, levelAt, plan, smallest } from "./levels";
 
 const view = (id: string, zoom: object) => ({ id, title: id, kind: id, zoom }) as unknown as LayerView;
@@ -43,4 +43,14 @@ it("puts the mark of an area across the date line where the area is", () => {
   };
   expect(area([part(176, 180), part(-180, -172)])).toEqual([-178, 52]);
   expect(area(part(10, 20), "Polygon")).toEqual([15, 52]);
+});
+
+it("keeps the coarse report where the exact one says nothing", () => {
+  const at = (...points: [number, number][]) =>
+    points.map(
+      (coordinates) => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates } }) as unknown as DataFeature,
+    );
+  const world = at([0, 0], [8, 50], [100, 10]);
+  expect(without(world, at([7, 49], [9, 51]))).toEqual([world[0], world[2]]);
+  expect(without(world, [])).toEqual(world);
 });
