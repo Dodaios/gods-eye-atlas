@@ -67,7 +67,7 @@ without that a picture took 142 ms instead of 75. A new entry reloads its own la
 
 ## What it downloads
 
-With all sources that are on at first, about 50 MB an hour (measured over ten minutes on a fresh installation). Most
+With all sources that are on at first, about 50 MB an hour (4.4 MB in five minutes on a fresh installation, extrapolated). Most
 of it are fires, air quality, and in the first two hours the shapes of warning zones in the United States. On
 a connection that is paid by volume, switch these three off under *Data sources*. Streets add a few MB for each
 new place.

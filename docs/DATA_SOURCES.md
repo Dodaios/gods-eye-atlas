@@ -38,6 +38,9 @@ is shown is in [ZOOM.md](ZOOM.md).
 The exact terms, coverage, limits and policy of each source are in its descriptor (`connectors/*/src`),
 and the program shows them under *Data sources*.
 
+The pages with the terms of NASA FIRMS, OpenSky and Transport for London refuse programs, so they are known here
+from excerpts of a search engine only. All others were read at their source.
+
 ### What waits for a decision
 
 `REQUIRES_REVIEW` means that a source is off until somebody has read its conditions and switched it on, in the
