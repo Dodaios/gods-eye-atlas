@@ -18,7 +18,10 @@ Read `docs/ARCHITECTURE.md` first. Commands are in `CONTRIBUTING.md` and `docs/T
 
 ## Never
 
-- identify or track people, single vehicles, ships or aircraft
+- identify or track people, or anything that leads to them. Aircraft are shown without names (airliners with
+  their flight number), held in memory only, without a trail, a search or a way to follow one. Ships and
+  vehicles are not shown at all
+- store, analyse or publish pictures of cameras, or add one that its authority does not itself publish
 - add a source whose terms were not read
 - send names, addresses or keys to outside services, or log them
 - skip, weaken or delete a failing test to get a green run

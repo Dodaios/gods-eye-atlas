@@ -1,4 +1,4 @@
-import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
+import type { LayerSpecification, Map as MapLibre, StyleSpecification } from "maplibre-gl";
 import { ground, STREETS_FROM, satelliteSource, streetLabels, streetSource, streets } from "./streets";
 
 /** The colours of the map. The interface around it uses the same family (see app.css). */
@@ -31,7 +31,21 @@ export const BELOW_LABELS = "marine-labels";
 const tiles = { source: "world" } as const;
 
 /** What the map can show beyond the outlines that come with the program. */
-export type Detail = { streets: boolean; satellite: boolean };
+export type Detail = {
+  streets: boolean;
+  satellite: boolean;
+  /** Without the internet only pieces seen before are there, so the outlines stay below them. */
+  offline?: boolean;
+};
+
+const OUTLINES = ["rivers", "regions", "coast", "borders", "disputed", "place-labels"];
+
+/** Shows the outlines of the whole Earth also from close by, where pieces of the street map are missing. */
+export function keepOutlines(map: MapLibre, keep: boolean) {
+  if (!map.getLayer("ground")) return;
+  map.setLayoutProperty("ground", "visibility", keep ? "none" : "visible");
+  for (const id of OUTLINES) map.setLayerZoomRange(id, map.getLayer(id)?.minzoom ?? 0, keep ? 24 : STREETS_FROM);
+}
 
 export function basemap(language: "en" | "de", detail: Detail): StyleSpecification {
   // Where streets are drawn, the coarse lines of the whole Earth would only stand beside them.

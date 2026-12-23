@@ -328,7 +328,12 @@ async fn tile(c: Ctx, map: Background) -> Result<Response> {
             .ok_or_else(|| AtlasError::Invalid(format!("{k} is not a number")))
     };
     let z = u8::try_from(n("z")?).map_err(|_| AtlasError::Invalid("z is too large".into()))?;
-    Ok(match c.atlas.tile(map, z, n("x")?, n("y")?).await? {
+    let found = match c.atlas.tile(map, z, n("x")?, n("y")?).await {
+        // Without the internet a missing piece is no fault; the outlines of the program stay below.
+        Err(AtlasError::Unavailable(_)) if c.atlas.network().is_offline() => None,
+        other => other?,
+    };
+    Ok(match found {
         Some(b) => ([(header::CONTENT_TYPE, map.media_type()), (header::CACHE_CONTROL, "private, max-age=86400")], b).into_response(),
         None => StatusCode::NO_CONTENT.into_response(),
     })

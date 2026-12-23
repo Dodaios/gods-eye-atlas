@@ -43,7 +43,8 @@ struct Simulated<C> {
 
 fn simulated(inner: impl Connector + 'static) -> Arc<dyn Connector> {
     let mut descriptor = inner.descriptor().clone();
-    descriptor.simulated = true;
+    // Invented data needs nobody's permission.
+    (descriptor.simulated, descriptor.lifecycle) = (true, Lifecycle::Pilot);
     // Nobody has to be spared here, and tests ask again right after a failure.
     descriptor.min_interval_secs = 0;
     descriptor.license.attribution = format!("Simulated data in the format of: {}", descriptor.provider);

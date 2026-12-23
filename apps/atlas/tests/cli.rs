@@ -137,7 +137,8 @@ fn offline_means_no_request_and_the_description_is_complete() {
     let sources = ok(d.path(), &["sources"], "");
     // Everything waits for its first data, except for what waits for somebody to read its conditions.
     for l in sources.lines() {
-        let state = if l.starts_with("nyc-cameras\t") { "DISABLED" } else { "PENDING" };
+        let waits = ["aircraft-world\t", "london-cameras\t", "nyc-cameras\t"].iter().any(|id| l.starts_with(id));
+        let state = if waits { "DISABLED" } else { "PENDING" };
         assert!(l.contains(&format!("{state}\t0 records")), "{sources}");
     }
     assert!(sources.lines().count() > 20, "{sources}");

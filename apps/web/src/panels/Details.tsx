@@ -2,13 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Copy, Crosshair, ExternalLink } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { reader } from "#reader";
-import { RecordActions } from "#workspaces";
+import { RecordActions, Review } from "#workspaces";
 import { useStore } from "../app/store";
 import { type Line, SeriesChart } from "../charts/SeriesChart";
 import { type LoadedLayer, useRecord, useSeriesList, useSources } from "../data/queries";
 import type { LayerView, RecordView } from "../data/schema";
 import { type Text, useText } from "../i18n";
 import type { DataFeature } from "../map/dataLayers";
+import { overlaps } from "../map/frame";
 import { imageCorners } from "../map/scene";
 import { Ago, Button, Empty, Facts, Mark, Outside, Problem, State, useNow } from "../ui";
 import { Camera } from "./Camera";
@@ -88,7 +89,7 @@ export function inside(f: DataFeature, [west, south, east, north]: Bounds): bool
 }
 
 function InView({ loaded, bounds }: { loaded: LoadedLayer[]; bounds?: Bounds }) {
-  const { t } = useText();
+  const { t, name } = useText();
   const groups = useMemo(
     () =>
       loaded
@@ -97,10 +98,25 @@ function InView({ loaded, bounds }: { loaded: LoadedLayer[]; bounds?: Bounds }) 
         .sort((a, b) => rank(a.view) - rank(b.view)),
     [loaded, bounds],
   );
+  const near = new Set(loaded.filter((l) => !l.far).map((l) => l.view.id));
+  const waiting = loaded.filter(
+    ({ view: v }) =>
+      v.needs_review && near.has(v.id) && !near.has(v.zoom?.replaced_by ?? "") && bounds && overlaps(v.coverage.bbox, bounds),
+  );
   const silent = loaded.filter((l) => l.data?.note === "source_unavailable").map((l) => l.view.source_name);
   return (
     <div className="detail">
       <h2>{t("panel.inView")}</h2>
+      {waiting.map(({ view: v }) => (
+        <section key={v.id} className="waiting">
+          <h3>
+            <Mark style={v.style} />
+            <span>{name("layer", v.id, v.title)}</span>
+          </h3>
+          <p>{t("review.here")}</p>
+          <Review sourceId={v.source_id} />
+        </section>
+      ))}
       {loaded.some((l) => l.data?.binned) && <p className="quiet">{t("panel.binned")}</p>}
       {groups.map((g) => (
         <LayerInView key={g.view.id} view={g.view} items={g.items} alone={groups.length === 1} />

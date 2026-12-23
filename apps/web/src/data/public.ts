@@ -57,9 +57,10 @@ export const reader: Reader = {
   layer: async (id: string, query: LayerQuery) => {
     const all = await load<LayerData>(`layers/${id}.json`);
     const { min_value: least } = query;
-    if (least === undefined) return all;
+    // A summary holds counts and no values, so there is nothing to compare.
+    if (least === undefined || all.binned) return all;
     const features = all.features.filter((f) => ((f as { properties: { value?: number } }).properties.value ?? 0) >= least);
-    return { ...all, features };
+    return { ...all, features, total: features.length };
   },
   record: findRecord,
   revisions: async () => [],

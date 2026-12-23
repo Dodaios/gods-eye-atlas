@@ -2134,7 +2134,7 @@ export interface components {
             again_in_secs: number;
             state: components["schemas"]["LookState"];
         };
-        LookState: "offline" | "fresh" | "updated" | "paused" | "limit_reached" | "not_needed";
+        LookState: "offline" | "fresh" | "updated" | "paused" | "failed" | "limit_reached" | "not_needed";
         Manifest: {
             manifest: unknown;
         };
@@ -5120,6 +5120,8 @@ export interface operations {
     getRecordsPreview: {
         parameters: {
             query?: {
+                /** @description Any number. Another one makes a page ask for a new picture. */
+                t?: number | null;
                 /** @description For cameras that look in several directions, counted from 0. */
                 view?: number;
             };

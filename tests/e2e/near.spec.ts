@@ -88,6 +88,8 @@ test("a source without a general permission waits for a decision", async ({ page
   await lookAt(page, KAUB, 10);
   const waiting = row(page, "Cameras with conditions");
   await expect(waiting).toContainText("Off until somebody has read the conditions");
+  // Beside the map it is said as well, but only where these cameras are.
+  await expect(panel(page).getByText("There is more here.", { exact: false })).toHaveCount(1);
   expect(await cameras(lab)).toBe(0);
   await waiting.getByRole("button", { name: "Read the conditions" }).click();
   const dialog = page.getByRole("dialog");
@@ -97,6 +99,7 @@ test("a source without a general permission waits for a decision", async ({ page
   await waiting.getByRole("button", { name: "Read the conditions" }).click();
   await dialog.getByRole("button", { name: "I have read them, switch on" }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(panel(page).getByText("There is more here.", { exact: false })).toHaveCount(0);
   await expect.poll(() => cameras(lab), { timeout: 20_000 }).toBe(2);
   await expect(waiting).toContainText("2 entries", { timeout: 20_000 });
 });

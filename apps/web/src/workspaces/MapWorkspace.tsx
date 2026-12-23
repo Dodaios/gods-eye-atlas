@@ -64,9 +64,13 @@ export function MapWorkspace({ extra }: { extra?: ReactNode }) {
     );
   }, [everything]);
   const asked = shown.filter((v) => v.on_demand && !at && isNear(v, zoom)).map((v) => v.id);
-  useLook(asked, bounds);
-  const details = Boolean(useMeta().data?.detailed_map);
-  const detail = useMemo(() => ({ streets: details, satellite: details && satellite }), [details, satellite]);
+  const looks = useLook(asked, bounds);
+  const meta = useMeta().data;
+  const details = Boolean(meta?.detailed_map);
+  const detail = useMemo(
+    () => ({ streets: details, satellite: details && satellite, offline: meta?.offline }),
+    [details, satellite, meta?.offline],
+  );
 
   const moment = at ? Date.parse(at) : now;
   const stepOf = (metric: string | undefined | false) => (metric ? nearestStep(grids, metric, moment) : undefined);
@@ -105,6 +109,8 @@ export function MapWorkspace({ extra }: { extra?: ReactNode }) {
               loaded={loaded}
               grids={grids}
               step={wanted.field ?? wanted.pressure ?? wanted.u}
+              looks={looks}
+              bounds={bounds}
               zoom={zoom}
               details={details}
               extra={extra}

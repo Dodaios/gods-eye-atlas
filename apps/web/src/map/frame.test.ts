@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { focusOf, frame } from "./frame";
+import { focusOf, frame, overlaps } from "./frame";
 
 it("encloses points by the shorter way around the Earth", () => {
   expect(frame([])).toBeUndefined();
@@ -21,4 +21,15 @@ it("asks for the same part of dense data until the map has really moved", () => 
   // From New Zealand to Samoa, across the 180th meridian.
   expect(focusOf([172, -42, 189, -12], 5).bbox).toBe("168.75,-45,-168.75,-11.25");
   expect(focusOf([172, -42, 180, -12], 5).bbox).toBe("168.75,-45,180,-11.25");
+});
+
+it("knows whether a source covers something of the view", () => {
+  const newYork = { west: -74.3, south: 40.4, east: -73.6, north: 41 };
+  expect([overlaps(newYork), overlaps(newYork, [-74, 40, -73, 42]), overlaps(newYork, [0, 50, 1, 52])]).toEqual([
+    true,
+    true,
+    false,
+  ]);
+  // The map was turned once around the Earth.
+  expect(overlaps(newYork, [285, 40, 287, 42])).toBe(true);
 });

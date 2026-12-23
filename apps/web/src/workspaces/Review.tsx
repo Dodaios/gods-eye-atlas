@@ -11,7 +11,7 @@ export function ReviewDialog({ source: s, onClose }: { source: SourceView; onClo
   const on = useChange(() => sources.switch(s.id, true), "sources", "layers", "layer");
   return (
     <Dialog title={t("review.title", { name: s.name })} onClose={onClose}>
-      <div className="stack">
+      <div className="form">
         <p>{t("review.why")}</p>
         <Facts
           rows={[

@@ -54,7 +54,10 @@ fn descriptor(host: &str) -> SourceDescriptor {
             attribution_url: Some("https://tfl.gov.uk/info-for/open-data-users/".into()),
         },
         coverage: Coverage { description: "Greater London".into(), bbox: OPERATOR.area },
+        // The page with the terms refuses programs, so a person has to read it.
+        lifecycle: Lifecycle::RequiresReview,
         known_limitations: vec![
+            "The terms are known to this project from excerpts only: a licence based on the Open Government Licence 2.0 that asks for the names shown with the map. Read the page before you switch this on.".into(),
             "Pictures can show people by chance. TfL says that it zooms the public ones out until single vehicles cannot be identified.".into(),
             "Cameras are moved, and many are switched off for a time: for repairs, or while TfL uses them itself.".into(),
             "The direction is read from the operator's description and missing where that does not begin with one. The time is that of the last change of the entry, not of the picture.".into(),

@@ -53,6 +53,18 @@ database, server or interface.
 4. Whatever repeats data in other words or numbers (cards, calculations, missions, journal entries,
    answers of models) carries the ids of the sources behind it and obeys the same policy.
 
+## What is kept
+
+A source states what it keeps. **Versions**: every change stays readable (earthquakes, levels, warnings).
+**Latest**: a new value replaces the old one, for networks with thousands of stations. **Nothing**: positions
+of aircraft live in `crates/core/src/sky.rs`, in memory, with a number that changes at every start; they never
+reach the database, so no other function can hand them on.
+
+Some sources answer only for a small part of the Earth. The page tells the server which part is being looked
+at (`POST /layers/{id}/look`), and `crates/core/src/look.rs` asks for it once for everybody, within the number of
+requests the provider allows a day. Streets and satellite pictures (`tiles.rs`) and pictures of cameras
+(`imagery.rs`) go through the same guarded fetcher.
+
 ## Two kinds of time
 
 Each record has the time of the event and the time from which this installation knew about it.

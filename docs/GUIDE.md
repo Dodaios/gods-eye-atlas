@@ -22,13 +22,29 @@ nothing stored for that time.
 
 ## World map
 
-- *Layers* on the left switch data on and off. *Density* shows where much happens.
+- *What you see* on the left names your distance and lists what every other one has to show. The whole list is
+  in [ZOOM.md](ZOOM.md).
+- *Layers* switch data on and off. *Density* shows where much happens. A layer that begins closer by says so.
+- *Satellite picture* replaces the drawn map with what a weather satellite saw yesterday.
 - *In view* on the right lists what the map shows. It works without a mouse and without a map.
 - Click a mark to see its values, where they come from, their licence and earlier versions.
 - The line below the map goes back in time and plays the past. *As it was known at this time* means that
   later corrections are left out.
 - Satellite scenes lie on the map where they were taken. *See it on the map* flies there.
 - *Find a place* works without the internet.
+
+### Cameras
+
+Go close to a city with cameras (New York, London, Los Angeles, Singapore, all of Finland) and click one. The
+picture is what its authority shows at this moment; it is renewed while you look and stored nowhere. New York is off at
+first: the city publishes its cameras but reserves all rights. *Read the conditions* at the layer shows them,
+and you decide for your own use.
+
+### Aircraft
+
+From afar all aircraft come from one report about the whole Earth, renewed every quarter of an hour. From
+zoom 6 the exact positions around the middle of the map are asked for about once a minute. Airliners have their
+flight number. Nothing about aircraft is stored, so there is no past and no trail.
 
 ## Research board
 

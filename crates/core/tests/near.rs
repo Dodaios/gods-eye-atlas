@@ -326,3 +326,15 @@ async fn a_source_connected_by_hand_can_become_part_of_the_program() {
     let s = l.atlas.sources(&Viewer::OPERATOR).unwrap().into_iter().find(|s| s.descriptor.id == "nasa-eonet").unwrap();
     assert_eq!((s.status.enabled, s.status.record_count), (true, 1), "with everything it had stored");
 }
+
+#[test]
+fn the_list_of_what_is_visible_from_where_is_complete() {
+    let list = include_str!("../../../docs/ZOOM.md");
+    let layers: Vec<_> = builtin_connectors().iter().flat_map(|c| c.descriptor().layers.clone()).collect();
+    for l in &layers {
+        assert!(list.contains(&format!("| {} | {} |", l.title, l.zoom.from)), "{} begins at {}", l.title, l.zoom.from);
+        assert!(l.visible_by_default, "{} is off", l.title);
+    }
+    let rows = list.split("| Layer | From |").nth(1).unwrap().lines().filter(|r| r.starts_with("| ") && !r.starts_with("|---")).count();
+    assert_eq!(rows, layers.len(), "one row for every layer and none too many");
+}

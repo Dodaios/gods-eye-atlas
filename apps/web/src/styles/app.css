@@ -1350,3 +1350,22 @@ td {
   text-underline-offset: 3px;
   cursor: pointer;
 }
+
+/* A source that waits for a decision. */
+.waiting {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--raise);
+}
+.waiting h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+.waiting p {
+  margin: 4px 0 8px;
+  color: var(--ink-2);
+}

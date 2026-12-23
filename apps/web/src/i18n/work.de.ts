@@ -480,6 +480,9 @@ export const workDe: Record<keyof typeof workEn, string> = {
   "settings.account": "Dein Konto",
   "settings.signedIn": "Angemeldet als {name}",
   "settings.offline": "Offline arbeiten",
+  "settings.maps": "Straßen und Satellitenbilder",
+  "settings.mapsHelp":
+    "Für die Orte, die du ansiehst, holt diese Installation Straßen von OpenFreeMap (OpenStreetMap) und ein tägliches Satellitenbild der NASA. Was einmal zu sehen war, bleibt auch ohne Internet da.",
   "settings.offlineHelp": "Das Programm kontaktiert niemanden. Gespeicherte Daten bleiben mit ihrem Alter sichtbar.",
   "settings.offlineForced": "Beim Start des Programms festgelegt und nur dort änderbar.",
   "settings.load": "Arbeit im Hintergrund",

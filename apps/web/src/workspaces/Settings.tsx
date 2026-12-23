@@ -128,6 +128,7 @@ function General() {
   const caller = useCaller().data;
   const s = useQuery({ queryKey: ["settings"], queryFn: settings.get, enabled: admin });
   const offline = useChange(settings.offline, "settings", "meta", "sources", "ai");
+  const maps = useChange(settings.map, "settings", "meta");
   const research = useChange(settings.research, "settings");
   const backup = useChange(settings.backup);
   const signOut = useChange(access.signOut, "meta");
@@ -168,6 +169,15 @@ function General() {
             />
           </Setting>
           <Background />
+          <Setting title={t("settings.maps")} help={t("settings.mapsHelp")}>
+            <Switch
+              on={s.data.map.details ?? true}
+              disabled={maps.isPending}
+              label={t("settings.maps")}
+              onChange={(on) => maps.mutate(on)}
+            />
+            {maps.error && <Problem error={maps.error} />}
+          </Setting>
           <Setting title={t("settings.research")} help={t("settings.researchHelp")}>
             <div className="stack">
               <Switch

@@ -3,8 +3,9 @@ import { type ReactNode, useState } from "react";
 import { Review } from "#workspaces";
 import { useStore } from "../app/store";
 import type { LoadedLayer } from "../data/queries";
-import type { Grid, LayerView } from "../data/schema";
+import type { Grid, LayerView, LookState } from "../data/schema";
 import { useText } from "../i18n";
+import { type Frame, overlaps } from "../map/frame";
 import { beginsAt, isNear, LEVELS, levelAt, plan } from "../map/levels";
 import { gradient, legendShare, SCALES } from "../map/weather";
 import { Button, Choice, Mark, State, Switch } from "../ui";
@@ -47,6 +48,8 @@ export function LayerPanel({
   grids,
   step,
   zoom,
+  looks,
+  bounds,
   details,
   extra,
 }: {
@@ -55,6 +58,9 @@ export function LayerPanel({
   grids: Grid[];
   step?: Grid;
   zoom: number;
+  /** What became of asking providers about this place. */
+  looks: Record<string, LookState>;
+  bounds?: Frame;
   /** Whether streets and satellite pictures are available. */
   details: boolean;
   extra?: ReactNode;
@@ -79,6 +85,8 @@ export function LayerPanel({
                     view={v}
                     zoom={zoom}
                     on={isShown(v, choices)}
+                    look={looks[v.id]}
+                    here={overlaps(v.coverage.bbox, bounds)}
                     loaded={loaded.find((l) => l.view.id === v.id)}
                   />
                 ))}
@@ -118,11 +126,8 @@ function LevelSection({ views, zoom, details }: { views: LayerView[]; zoom: numb
               {t(`level.${l.id}`)}
             </button>
             <span>
-              {[
-                ...(l.map ? [t(`levels.${l.map as "roads"}`)] : []),
-                ...l.begins.map(title),
-                ...l.more.map((v) => t("levels.more", { layer: title(v) })),
-              ].join(", ")}
+              {[...(l.map ? [t(`levels.${l.map as "roads"}`)] : []), ...l.begins.map(title)].join(", ")}
+              {l.more.length > 0 && ` ${t("levels.more", { layers: l.more.map(title).join(", ") })}`}
             </span>
           </li>
         ))}
@@ -145,7 +150,17 @@ function SatelliteSection() {
   );
 }
 
-function LayerRow({ view, zoom, on, loaded }: { view: LayerView; zoom: number; on: boolean; loaded?: LoadedLayer }) {
+type RowProps = {
+  view: LayerView;
+  zoom: number;
+  on: boolean;
+  loaded?: LoadedLayer;
+  look?: LookState;
+  /** The source covers something of what is being looked at. */
+  here: boolean;
+};
+
+function LayerRow({ view, zoom, on, loaded, look, here }: RowProps) {
   const { t, name, number } = useText();
   const { toggleLayer, heat, set, minMagnitude } = useStore();
   const title = name("layer", view.id, view.title);
@@ -155,15 +170,18 @@ function LayerRow({ view, zoom, on, loaded }: { view: LayerView; zoom: number; o
   const begins = LEVELS.findLast((l) => beginsAt(view) >= l.from) ?? LEVELS[0];
   // The state of the source already says these.
   const said = ["source_unavailable", "source_disabled", "awaiting_first_refresh"];
+  const stopped = look === "limit_reached" || look === "paused" || look === "failed";
   const note =
-    !data || said.includes(data.note)
-      ? undefined
-      : data.note !== "data"
-        ? t(`note.${data.note}`)
-        : t(data.binned ? "note.binned" : "note.count", { n: number(loaded?.total ?? data.total, 0) });
+    stopped && !data?.features.length
+      ? t(look === "limit_reached" ? "note.limit_reached" : "note.paused")
+      : !data || said.includes(data.note)
+        ? undefined
+        : data.note !== "data"
+          ? t(`note.${data.note}`)
+          : t(data.binned ? "note.binned" : "note.count", { n: number(loaded?.total ?? data.total, 0) });
   return (
     // What this place does not have steps back, so that the rest is found at once.
-    <li className={on && !far && data?.note !== "no_coverage" ? "on" : ""}>
+    <li className={on && !far && here ? "on" : ""}>
       <div className="layer-row">
         <Mark style={view.style} />
         <div>
@@ -172,7 +190,7 @@ function LayerRow({ view, zoom, on, loaded }: { view: LayerView; zoom: number; o
             {far ? (
               t("levels.from", { level: t(`level.${begins.id}`) })
             ) : view.needs_review ? (
-              t("review.off")
+              t(here ? "review.off" : "note.no_coverage")
             ) : (
               <State state={view.state} />
             )}
@@ -181,7 +199,7 @@ function LayerRow({ view, zoom, on, loaded }: { view: LayerView; zoom: number; o
         </div>
         <Switch on={on} onChange={(v) => toggleLayer(view.id, v)} label={title} />
       </div>
-      {on && !far && view.needs_review && (
+      {on && !far && here && view.needs_review && (
         <div className="layer-options">
           <Review sourceId={view.source_id} />
         </div>

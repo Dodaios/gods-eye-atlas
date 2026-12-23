@@ -1,9 +1,9 @@
 import { keepPreviousData, QueryClient, useQueries, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { reader } from "#reader";
 import type { Focus, Frame } from "../map/frame";
 import type { LayerQuery } from "./reader";
-import type { LayerData, LayerView } from "./schema";
+import type { LayerData, LayerView, LookState } from "./schema";
 
 export const queryClient = new QueryClient({
   // New data is announced by the server's event stream, so nothing here polls quickly.
@@ -105,7 +105,8 @@ const same = (a: LoadedLayer, b: LoadedLayer) =>
  * Has the server ask providers about the part of the map being looked at, for as long as the page is
  * looked at. Whoever only moves past a place asks for nothing.
  */
-export function useLook(ids: string[], bounds: Frame | undefined) {
+export function useLook(ids: string[], bounds: Frame | undefined): Record<string, LookState> {
+  const [states, setStates] = useState<Record<string, LookState>>({});
   const wanted = ids.join();
   const place = bounds?.map((n) => n.toFixed(2)).join();
   useEffect(() => {
@@ -125,7 +126,9 @@ export function useLook(ids: string[], bounds: Frame | undefined) {
       if (document.hidden) return later(id, 5);
       const report = await look(id, [west, south, east, north]).catch(() => undefined);
       if (!current) return;
-      if (report?.state === "updated") {
+      const state = report?.state ?? "failed";
+      setStates((old) => (old[id] === state ? old : { ...old, [id]: state }));
+      if (state === "updated") {
         queryClient.invalidateQueries({ queryKey: ["layer", id] });
         queryClient.invalidateQueries({ queryKey: ["layers"] });
       }
@@ -137,4 +140,5 @@ export function useLook(ids: string[], bounds: Frame | undefined) {
       for (const timer of timers) clearTimeout(timer);
     };
   }, [wanted, place]);
+  return states;
 }

@@ -112,6 +112,7 @@ export const useIntegrations = () =>
 export const settings = {
   get: () => ok(client.GET("/api/v1/settings")),
   offline: (offline: boolean) => ok(client.PUT("/api/v1/settings/network", { body: { offline } })),
+  map: (details: boolean) => ok(client.PUT("/api/v1/settings/map", { body: { details } })),
   research: (body: ResearchSettings) => ok(client.PUT("/api/v1/settings/research", { body })),
   load: (body: LoadLimits) => ok(client.PUT("/api/v1/settings/load", { body })),
   backup: () => ok(client.POST("/api/v1/backups")),

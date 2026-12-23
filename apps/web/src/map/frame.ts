@@ -30,3 +30,13 @@ export function frame(points: [lon: number, lat: number][]): Frame | undefined {
   if (west >= 180) west -= 360;
   return [west, Math.min(...lats), west + 360 - widest, Math.max(...lats)];
 }
+
+type Area = { west: number; south: number; east: number; north: number };
+
+/** Whether an area lies in the view at least in part. The view may reach past the 180th meridian. */
+export function overlaps(area: Area, view?: Frame): boolean {
+  if (!view) return true;
+  const [west, south, east, north] = view;
+  const across = [-360, 0, 360].some((turn) => area.west + turn < east && area.east + turn > west);
+  return across && area.south < north && area.north > south;
+}

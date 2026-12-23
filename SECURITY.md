@@ -36,7 +36,9 @@ an answer.
 ## Privacy
 
 - No telemetry, no advertising, no contact with the authors.
-- By itself the program contacts only the hosts of the sources that are switched on. When you ask for it, also
+- By itself the program contacts only the hosts of the sources that are switched on, and for the places you look at
+  `tiles.openfreemap.org` (streets) and, if you choose the satellite picture, `gibs.earthdata.nasa.gov`; both can be
+  switched off under *Settings*. The provider of a street map can tell from the pieces asked for which place you look at. When you ask for it, also
   the address in a preview, a data catalogue, the reference search and external models. They all see your IP
   address and a neutral client name. `--offline` prevents all contact with other computers;
   `tests/offline.sh` proves it.
@@ -48,7 +50,22 @@ an answer.
 
 The program shows events, places and measurements, never people. It does not contain, and will not
 accept, recognition of faces or number plates, tracking of single vehicles, aircraft or persons, or
-lists of unsecured cameras. Flights are shown per airport.
+lists of unsecured cameras.
+
+**Aircraft** are on the map as what flies, not who:
+
+- Airliners carry their flight number. All others are called "Aircraft". Registration, radio address and
+  transponder code never leave the connector.
+- Military aircraft, and those whose owners asked an authority not to be shown, are left out where the provider
+  marks them. The worldwide source marks none, so nothing has a name there.
+- The latest position is held in memory only. There is no trail, no history, no search, no card on a board and no
+  export, and no tool of a model or an assistant can read it. The numbers change with every start.
+
+**Cameras** are those that road authorities publish themselves:
+
+- A picture is fetched when somebody opens a camera, passed on, and forgotten after 15 seconds. It is written to
+  no disk, and nothing but people looks at it.
+- Their addresses go to no model, no export and not onto the public website.
 
 ## Checks
 

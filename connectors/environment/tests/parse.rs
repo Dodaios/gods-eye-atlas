@@ -2,7 +2,9 @@
 
 use atlas_connector::domain::*;
 use atlas_connector::{Batch, Connector, ConnectorError, FetchContext, FetchOutcome, Fetcher, FetcherConfig, NetworkPolicy};
-use atlas_connector_environment::{ActiveFires, AirQuality, Anchors, UsRiverGauges, parse_air, parse_fires, parse_gauges};
+use atlas_connector_environment::{
+    ActiveFires, AirQuality, Anchors, Names, UsRiverGauges, parse_air, parse_fires, parse_gauges, parse_names,
+};
 use chrono::TimeZone;
 use serde_json::{Value, json};
 use wiremock::matchers::{path, query_param};
@@ -11,6 +13,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 const FIRES: &str = include_str!("fixtures/fires-excerpt.csv");
 const AIR: &str = include_str!("fixtures/air-excerpt.json");
 const GAUGES: &str = include_str!("fixtures/gauges-excerpt.json");
+const NAMES: &str = include_str!("fixtures/gauge-names.json");
 const NO_GAUGES: &str = include_str!("fixtures/gauges-none.json");
 
 fn now() -> Timestamp {
@@ -158,49 +161,66 @@ fn a_damaged_or_empty_list_of_sensors_is_refused() {
     }
 }
 
-#[test]
-fn a_gauge_is_converted_from_feet() {
-    let b = parse_gauges(GAUGES.as_bytes(), now()).unwrap();
-    assert_eq!((b.records.len(), b.rejected.len(), b.complete), (5, 0, false));
-    let r = get(&b, "01209761");
-    assert_eq!((r.title.as_str(), r.kind.as_str()), ("Fivemile River near New Canaan, CT", "water_level"));
-    // 2.42 ft and 2.98 ft³/s at nine in the morning in Connecticut.
-    assert_eq!((r.value, r.unit.as_deref(), &r.attributes["discharge_m3s"]), (Some(0.74), Some("m"), &json!(0.084)));
-    assert_eq!((r.event_time.to_rfc3339(), r.quality.as_deref()), ("2026-12-22T14:00:00+00:00".into(), Some("provisional")));
-    assert_eq!(b.data_timestamp.unwrap().to_rfc3339(), "2026-12-22T14:35:00+00:00");
-    assert_eq!(get(&b, "01389534").value, Some(-0.12), "below the zero of the gauge");
-    assert_eq!(get(&b, "01302050").title, "Alley Creek near Oakland Gardens NY");
-    assert_eq!(get(&b, "01379530").title, "Canoe Brook near Summit NJ");
+/// The gauges were recorded a day after everything else.
+fn next_morning() -> Timestamp {
+    Utc.with_ymd_and_hms(2026, 12, 23, 9, 0, 0).unwrap()
+}
+
+fn gauges(body: &str) -> Result<Batch, ConnectorError> {
+    parse_gauges(body.as_bytes(), &parse_names(NAMES.as_bytes()).unwrap(), next_morning())
 }
 
 #[test]
-fn values_of_closed_stations_are_not_shown_as_current() {
-    let b = parse_gauges(GAUGES.as_bytes(), now()).unwrap();
-    assert!(b.records.iter().all(|r| r.source_key != "01311875"), "last measured in 2019");
-    // The Hutchinson River has two instruments, one of them silent since 2013, as is its discharge.
-    let r = get(&b, "01301500");
-    assert_eq!((r.value, r.attributes.contains_key("discharge_m3s")), (Some(0.28), false));
+fn a_gauge_is_converted_from_feet() {
+    let b = gauges(GAUGES).unwrap();
+    assert_eq!((b.records.len(), b.rejected.len(), b.complete), (3, 0, false));
+    let r = get(&b, "01398500");
+    assert_eq!((r.title.as_str(), r.kind.as_str()), ("North Branch Raritan River near Far Hills NJ", "water_level"));
+    // 2.29 ft and 45.7 ft³/s.
+    assert_eq!((r.value, r.unit.as_deref(), &r.attributes["discharge_m3s"]), (Some(0.7), Some("m"), &json!(1.294)));
+    assert_eq!((r.event_time.to_rfc3339(), r.quality.as_deref()), ("2026-12-23T07:45:00+00:00".into(), Some("provisional")));
+    assert_eq!(r.url.as_deref(), Some("https://waterdata.usgs.gov/monitoring-location/USGS-01398500/"));
+    assert_eq!(b.data_timestamp.unwrap().to_rfc3339(), "2026-12-23T08:40:00+00:00");
+    assert_eq!(get(&b, "01389534").value, Some(-0.14), "below the zero of the gauge");
+    // Two instruments of the same moment: the first one counts, not a mixture.
+    assert_eq!(get(&b, "01379530").value, Some(3.26));
+}
+
+#[test]
+fn what_is_silent_or_long_closed_is_not_shown_as_current() {
+    let b = gauges(GAUGES).unwrap();
+    assert!(b.records.iter().all(|r| r.source_key != "01396190"), "last measured in 2012");
+    assert!(b.records.iter().all(|r| r.source_key != "01460378"), "it rests in winter and says `null`");
 }
 
 #[test]
 fn missing_values_are_not_zero_and_not_minus_a_million() {
-    let level = r#""value":"2.42""#;
+    let level = r#""value": "2.29""#;
     assert_eq!(GAUGES.matches(level).count(), 1);
-    let b = parse_gauges(GAUGES.replace(level, r#""value":"-999999""#).as_bytes(), now()).unwrap();
-    let r = get(&b, "01209761");
-    assert_eq!((r.value, r.unit.as_deref(), &r.attributes["discharge_m3s"]), (None, None, &json!(0.084)));
-    let b = parse_gauges(GAUGES.replace(level, r#""value":"0.00""#).as_bytes(), now()).unwrap();
-    assert_eq!(get(&b, "01209761").value, Some(0.0));
+    let b = gauges(&GAUGES.replace(level, r#""value": "-999999""#)).unwrap();
+    let r = get(&b, "01398500");
+    assert_eq!((r.value, r.unit.as_deref(), &r.attributes["discharge_m3s"]), (None, None, &json!(1.294)));
+    let b = gauges(&GAUGES.replace(level, r#""value": "0.00""#)).unwrap();
+    assert_eq!(get(&b, "01398500").value, Some(0.0));
+}
+
+#[test]
+fn names_in_capitals_become_readable_and_a_missing_one_is_no_reason_to_hide_a_gauge() {
+    let loud = NAMES.replace("Canoe Brook near Summit NJ", "CANOE BROOK AT SUMMIT, NJ");
+    let names = parse_names(loud.as_bytes()).unwrap();
+    assert_eq!(names["USGS-01379530"], "Canoe Brook at Summit, NJ");
+    let b = parse_gauges(GAUGES.as_bytes(), &Names::new(), next_morning()).unwrap();
+    assert_eq!((b.records.len(), get(&b, "01379530").title.as_str()), (3, "Gauge 01379530"));
 }
 
 #[test]
 fn an_area_without_gauges_is_an_answer_but_a_damaged_one_is_not() {
-    let b = parse_gauges(NO_GAUGES.as_bytes(), now()).unwrap();
+    let b = gauges(NO_GAUGES).unwrap();
     assert!(b.records.is_empty() && b.rejected.is_empty());
-    let b = parse_gauges(GAUGES.replace(r#""value":"2.42""#, r#""value":"Ice""#).as_bytes(), now()).unwrap();
-    assert_eq!((b.records.len(), b.rejected.as_slice()), (5, &["USGS:01209761:00065:00000: `Ice` is not a number".to_owned()][..]));
-    for body in ["", "{}", "<html>", r#"{"value":{}}"#, &GAUGES.replace("dateTime", "time"), &GAUGES.replace("ft", "m")] {
-        assert!(matches!(parse_gauges(body.as_bytes(), now()), Err(ConnectorError::Schema(_))), "{body:.40}");
+    let b = gauges(&GAUGES.replace(r#""value": "2.29""#, r#""value": "Ice""#)).unwrap();
+    assert_eq!((b.records.len(), b.rejected.as_slice()), (3, &["USGS-01398500: `Ice` is not a number".to_owned()][..]));
+    for body in ["", "{}", "<html>", r#"{"features":{}}"#, &GAUGES.replace("\"time\"", "\"at\""), &GAUGES.replace("\"ft", "\"m")] {
+        assert!(matches!(gauges(body), Err(ConnectorError::Schema(_))), "{body:.40}");
     }
 }
 
@@ -215,19 +235,27 @@ fn context(c: &dyn Connector) -> FetchContext {
 #[tokio::test]
 async fn gauges_are_asked_for_one_area() {
     let s = MockServer::start().await;
-    Mock::given(path("/nwis/iv/"))
-        .and(query_param("format", "json"))
-        .and(query_param("bBox", "-74.1234568,40,-73,41"))
-        .and(query_param("parameterCd", "00065,00060"))
-        .and(query_param("siteStatus", "active"))
+    Mock::given(path("/latest-continuous/items"))
+        .and(query_param("f", "json"))
+        .and(query_param("bbox", "-74.1234568,40,-73,41"))
+        .and(query_param("parameter_code", "00060,00065"))
+        .and(query_param("time", "P1D"))
         .respond_with(ResponseTemplate::new(200).set_body_string(GAUGES))
+        .expect(2)
+        .mount(&s)
+        .await;
+    Mock::given(path("/monitoring-locations/items"))
+        .and(query_param("id", "USGS-01379530,USGS-01389534,USGS-01396190,USGS-01398500,USGS-01460378"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(NAMES))
+        .expect(1)
         .mount(&s)
         .await;
     let c = UsRiverGauges::with_base_url(&s.uri(), "127.0.0.1");
-    let ctx = context(&c);
+    let ctx = FetchContext { now: next_morning(), ..context(&c) };
     let area = BBox { west: -74.123_456_789, south: 40.0, east: -73.0, north: 41.0 };
     let FetchOutcome::Updated(b) = c.fetch_area(&ctx, area).await.unwrap() else { panic!() };
-    assert_eq!(b.records.len(), 5);
+    assert_eq!((b.records.len(), get(&b, "01379530").title.as_str()), (3, "Canoe Brook near Summit NJ"));
+    c.fetch_area(&ctx, area).await.unwrap(); // The names are known by now.
     assert!(matches!(c.fetch(&ctx).await, Err(ConnectorError::Config(_))), "never the whole country");
     let error = c.fetch_area(&ctx, BBox { east: -72.0, ..area }).await.unwrap_err();
     assert!(matches!(error, ConnectorError::Http { status: 404, .. }), "a failure is not an empty area: {error}");

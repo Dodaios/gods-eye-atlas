@@ -1,0 +1,7 @@
+{"type":"FeatureCollection","features":[
+{"type": "Feature", "properties": {"monitoring_location_name": "North Branch Raritan River near Far Hills NJ"}, "id": "USGS-01398500", "geometry": null},
+{"type": "Feature", "properties": {"monitoring_location_name": "Canoe Brook near Summit NJ"}, "id": "USGS-01379530", "geometry": null},
+{"type": "Feature", "properties": {"monitoring_location_name": "D&R Ca feeder US of gate at Washington Crossing NJ"}, "id": "USGS-01460378", "geometry": null},
+{"type": "Feature", "properties": {"monitoring_location_name": "South Branch Raritan River at Four Bridges NJ"}, "id": "USGS-01396190", "geometry": null},
+{"type": "Feature", "properties": {"monitoring_location_name": "Peckman River at Ozone Ave at Verona NJ"}, "id": "USGS-01389534", "geometry": null}
+],"numberReturned":5}

@@ -30,7 +30,8 @@ fn descriptor(host: &str) -> SourceDescriptor {
     known_limitations.extend([
         "The service allows one picture of the whole Earth every quarter of an hour without an account.".to_owned(),
         "It does not say which aircraft are military or private, so none has a name here.".to_owned(),
-        "It refuses requests from many data centres, and its data is not for commercial use.".to_owned(),
+        "OpenSky allows private and non-profit use. Commercial use needs its consent, and so does every live product or automated service, also a non-profit one.".to_owned(),
+        "It refuses requests from many data centres.".to_owned(),
     ]);
     SourceDescriptor {
         id: ID.into(),
@@ -60,7 +61,8 @@ fn descriptor(host: &str) -> SourceDescriptor {
             "Aircraft in the air",
             ZoomRule { replaced_by: Some("aircraft-nearby".into()), ..Default::default() },
         )],
-        lifecycle: Lifecycle::Ready,
+        // The terms ask for a licence where the FAQ allows private use, so a person has to decide.
+        lifecycle: Lifecycle::RequiresReview,
         simulated: false,
         keeps: Keeps::Nothing,
         on_demand: None,

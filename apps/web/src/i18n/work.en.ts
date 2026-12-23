@@ -479,6 +479,9 @@ export const workEn = {
   "settings.account": "Your account",
   "settings.signedIn": "Signed in as {name}",
   "settings.offline": "Work offline",
+  "settings.maps": "Streets and satellite pictures",
+  "settings.mapsHelp":
+    "For the places you look at, this installation fetches streets from OpenFreeMap (OpenStreetMap) and a daily satellite picture from NASA. What was seen once stays available without the internet.",
   "settings.offlineHelp": "The program contacts nobody. Stored data stays visible with its age.",
   "settings.offlineForced": "Set when the program was started; it can only be changed there.",
   "settings.load": "Background work",

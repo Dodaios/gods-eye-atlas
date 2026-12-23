@@ -65,8 +65,27 @@ files counts as free.
 **Data from before a change of the rights is closed, not open.** If nobody can say any more which sources
 something repeats, it gets the source `?`, and only the operator sees it.
 
-**Flights are shown per airport.** The connector reads the public arrival and departure boards. It has
-no aircraft positions or registrations, so nobody's movements can be followed.
+**Aircraft are shown, but nobody can be followed.** At first there were only the boards of one airport. The
+owner of the project then asked for everything that flies. Positions are held in memory, without registration, trail or
+history, and only airliners have a flight number (see [SECURITY.md](../SECURITY.md)). *Cost:* no playback of
+air traffic, and an aircraft cannot be looked up.
+
+**Every layer is on, and the distance decides what is drawn.** A layer states from which zoom it makes sense
+and which values matter from afar. The page asks only for what the distance shows. *Cost:* somebody who
+wants all fires of the Earth at once has to use the interface for programs. The list is in
+[ZOOM.md](ZOOM.md).
+
+**Networks with thousands of stations keep the present only.** Keeping every value of 5,000 airports, 8,000
+sensors and 14,000 fires would add gigabytes in a month. Earthquakes, water levels, warnings and forecasts keep
+their versions. *Cost:* the time line shows no past for the former, and says so.
+
+**Cameras are looked at, not collected.** The list of an authority is stored, a picture never. A source without
+a general permission is off until somebody has read its conditions; New York is the first one.
+
+**Streets come through the installation's own server.** The page would otherwise contact a map service directly
+and tell it every visitor's address. Pieces are kept up to 600 MB, so a place seen once is there offline.
+OpenFreeMap was chosen because it needs no key and has no limits; the public tiles of OpenStreetMap do not allow
+such use. *Cost:* no streets in places never looked at while offline, and none on the public website.
 
 ## Names
 

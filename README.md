@@ -4,8 +4,8 @@
 
 ![World map with earthquakes, water levels, flights and temperature](docs/images/world.webp)
 
-The Atlas brings public data together: earthquakes, water levels, weather, flights at an airport, satellite
-pictures. It says where every value comes from, how old it is and what it is worth. It runs on your own
+The Atlas brings public data together: aircraft in the air, earthquakes, fires, weather, warnings, water levels, air
+quality, official cameras, satellite pictures. The closer you look, the more there is, down to the street. It says where every value comes from, how old it is and what it is worth. It runs on your own
 computer, without an account, without telemetry, and also without the internet.
 
 > **Status:** first version in development, not released. It works and is tested on Linux. Windows and macOS
@@ -16,7 +16,7 @@ computer, without an account, without telemetry, and also without the internet.
 
 ![Playing a week of earthquakes, a research board, and the forecasts for Kaub](docs/images/demo.webp)
 
-**Look.** Live layers, a time line that plays the past, weather fields, a globe. Damaged or missing sources
+**Look.** [More from closer by](docs/ZOOM.md): from the whole Earth to a camera at a crossing. Live layers, a time line that plays the past, weather fields, a globe. Damaged or missing sources
 are named, and old data is never passed off as new.
 
 **Research.** Put entries on a board, compare them, write down questions and doubts. Every calculation is
@@ -60,6 +60,7 @@ Then open <http://127.0.0.1:8787>. To look around without contacting anybody, us
 | run it for several people | [Self-hosting](docs/SELF_HOSTING.md) |
 | connect a source | [Connecting sources](docs/CONNECTORS.md) |
 | use it from a program or an assistant | [REST and MCP](docs/API_AND_MCP.md) |
+| know what is visible from where | [Zoom levels](docs/ZOOM.md) |
 | know where the data comes from | [Data sources](docs/DATA_SOURCES.md) |
 | understand or change it | [Architecture](docs/ARCHITECTURE.md), [Decisions](docs/DECISIONS.md), [Testing](docs/TESTING.md), [Contributing](CONTRIBUTING.md), [Releasing](docs/RELEASING.md) |
 | know its limits | [Status](docs/STATUS.md), [Performance and costs](docs/PERFORMANCE.md), [Security and privacy](SECURITY.md) |
@@ -67,7 +68,8 @@ Then open <http://127.0.0.1:8787>. To look around without contacting anybody, us
 ## What it will not do
 
 It shows events, places and measurements, never people. There is no recognition of faces or number plates and
-no tracking of single vehicles, ships, aircraft or persons, and there will not be. Two things that happen near
+no tracking of single vehicles, ships, aircraft or persons, and there will not be. Aircraft have no names and leave no
+trail, pictures of cameras are stored nowhere ([details](SECURITY.md#what-it-is-not-for)). Two things that happen near
 each other are shown as near each other, not as cause and effect.
 
 It is not a warning system. For decisions about safety use the official services.

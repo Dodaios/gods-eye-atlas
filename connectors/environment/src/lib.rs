@@ -9,7 +9,7 @@ mod rivers;
 
 pub use air::{AirQuality, parse_air};
 pub use fires::{ActiveFires, Anchors, parse_fires};
-pub use rivers::{UsRiverGauges, parse_gauges};
+pub use rivers::{Names, UsRiverGauges, parse_gauges, parse_names};
 
 pub const FIRE_ID: &str = "active-fires";
 pub const AIR_ID: &str = "air-quality";

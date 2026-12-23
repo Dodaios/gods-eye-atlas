@@ -208,8 +208,7 @@ impl Fetcher {
                 continue;
             }
             if status == StatusCode::TOO_MANY_REQUESTS {
-                let retry_after = res.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()?.parse().ok()).map(Duration::from_secs);
-                return Err(ConnectorError::RateLimited { retry_after });
+                return Err(ConnectorError::RateLimited { retry_after: pause(res.headers()) });
             }
             if !status.is_success() {
                 return Err(ConnectorError::Http { status: status.as_u16(), url: redact_url(&target) });
@@ -263,6 +262,14 @@ pub fn redact_url(url: &Url) -> String {
     let _ = u.set_password(None);
     let _ = u.set_username("");
     u.to_string()
+}
+
+/// How long a provider wants to be left alone. Not every one says it in the usual way.
+fn pause(headers: &HeaderMap) -> Option<Duration> {
+    let number = |name: &str| headers.get(name)?.to_str().ok()?.trim().parse::<u64>().ok();
+    let day = 86_400;
+    let until_reset = || number("x-ratelimit-reset").filter(|s| *s <= day); // Larger numbers are a date.
+    number(RETRY_AFTER.as_str()).or_else(until_reset).map(Duration::from_secs)
 }
 
 #[cfg(test)]
@@ -351,5 +358,16 @@ mod tests {
     fn urls_are_shown_without_secrets() {
         let u = Url::parse("https://user:pw@example.org/a?token=abc").unwrap();
         assert_eq!(redact_url(&u), "https://example.org/a");
+    }
+
+    #[test]
+    fn a_pause_is_understood_in_both_ways() {
+        let with = |name: &'static str, value: &'static str| {
+            let mut h = HeaderMap::new();
+            h.insert(name, HeaderValue::from_static(value));
+            pause(&h).map(|d| d.as_secs())
+        };
+        assert_eq!([with("retry-after", "30"), with("x-ratelimit-reset", "53910")], [Some(30), Some(53_910)]);
+        assert_eq!([with("x-ratelimit-reset", "1798000000"), with("retry-after", "soon"), with("server", "x")], [None; 3]);
     }
 }

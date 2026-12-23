@@ -19,7 +19,7 @@ import { type LoadedLayer, useRecord } from "../data/queries";
 import type { GridView } from "../data/schema";
 import { useText } from "../i18n";
 import { titled } from "../panels/words";
-import { BELOW_LABELS, BELOW_LINES, basemap, type Detail, MAP, SANS, SERIF } from "./basemap";
+import { BELOW_LABELS, BELOW_LINES, basemap, type Detail, keepOutlines, MAP, SANS, SERIF } from "./basemap";
 import { ownerOf, type Properties, syncLayers, targets } from "./dataLayers";
 import type { Frame } from "./frame";
 import { drawMark, markName } from "./marks";
@@ -65,6 +65,8 @@ export function WorldMap({ layers, fields, onGroup, onMove, detail = PLAIN, fram
   const drawn = useRef(new Map());
   const [ready, setReady] = useState(0);
   const [failed, setFailed] = useState(false);
+  /** Pieces of the street map did not come. */
+  const [gaps, setGaps] = useState(false);
   const [hover, setHover] = useState<Hover>();
   const [spacing, setSpacing] = useState(6);
   const text = useText();
@@ -110,6 +112,16 @@ export function WorldMap({ layers, fields, onGroup, onMove, detail = PLAIN, fram
       if (own.current) useStore.getState().set({ camera: { lon: lng, lat, zoom: m.getZoom() } });
       setSpacing(arrowSpacing(m.getZoom()));
     };
+    let missed = 0;
+    m.on("error", (e) => {
+      if ((e as { sourceId?: string }).sourceId !== "streets") return console.error(e.error);
+      missed++;
+      setGaps(true);
+    });
+    m.on("movestart", () => {
+      missed = 0;
+    });
+    m.on("idle", () => missed === 0 && setGaps(false));
     m.on("moveend", moved);
     m.on("resize", moved);
     moved();
@@ -171,7 +183,7 @@ export function WorldMap({ layers, fields, onGroup, onMove, detail = PLAIN, fram
     };
   }, []);
 
-  const { streets, satellite } = detail;
+  const { streets, satellite, offline } = detail;
   // The style carries the language of the names, so another language is another style.
   useEffect(() => {
     const m = map.current;
@@ -214,6 +226,10 @@ export function WorldMap({ layers, fields, onGroup, onMove, detail = PLAIN, fram
       current = false;
     };
   }, [language, streets, satellite]);
+
+  useEffect(() => {
+    if (map.current && ready) keepOutlines(map.current, Boolean(offline || gaps));
+  }, [ready, offline, gaps]);
 
   const projected = useRef(globe);
   useEffect(() => {
